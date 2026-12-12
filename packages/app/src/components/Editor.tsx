@@ -8,6 +8,7 @@ import {
 } from 'react';
 import * as store from '../storage/store';
 import type { Fields, Task } from '../storage/model';
+import { maxLength } from '../storage/model';
 import { rescheduling } from '../storage/ops';
 import {
   completeName,
@@ -173,6 +174,7 @@ export function Editor({
             ref={titleRef}
             autoFocus
             className="editor-title"
+            maxLength={maxLength.title}
             aria-label="To-do title"
             placeholder="New To-Do"
             rows={1}
@@ -238,6 +240,7 @@ export function Editor({
       </div>
       <textarea
         className="editor-notes"
+        maxLength={maxLength.notes}
         aria-label="Notes"
         placeholder="Notes"
         rows={3}

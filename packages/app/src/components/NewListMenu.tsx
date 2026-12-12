@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useDismiss } from '../hooks/useDismiss';
+import { useSheet } from '../hooks/useSheet';
 import { AreaIcon, Plus, ProjectIcon } from './icons';
 
 export function NewListMenu({
@@ -10,7 +11,9 @@ export function NewListMenu({
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   useDismiss(root, open, close);
+  useSheet(menu, close, open);
   function choose(kind: 'project' | 'area') {
     close();
     create(kind);
@@ -27,7 +30,7 @@ export function NewListMenu({
         New List
       </button>
       {open && (
-        <div className="popover new-list-menu">
+        <div ref={menu} className="popover new-list-menu">
           <button onClick={() => choose('project')}>
             <ProjectIcon progress={0.75} />
             <span>

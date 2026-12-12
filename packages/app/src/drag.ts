@@ -4,7 +4,8 @@ import type { Task } from './storage/model';
 // To-dos are dragged by id under their own type, so drop targets can tell
 // them from dragged projects and text while the drag is under way. Dragging
 // one of several selected to-dos drags them all, as `ids`.
-const type = 'application/x-sunto-task';
+export const taskType = 'application/x-sunto-task';
+const type = taskType;
 export function startTaskDrag(e: DragEvent, task: Task, ids = [task.id]) {
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData(type, ids.join('\n'));
@@ -41,3 +42,6 @@ export function taskDropTarget(
     },
   };
 }
+// The to-dos being dragged, read on drop.
+export const draggedTasks = (e: DragEvent) =>
+  e.dataTransfer.getData(type).split('\n').filter(Boolean);

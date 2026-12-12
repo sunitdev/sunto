@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useDismiss } from '../hooks/useDismiss';
+import { useSheet } from '../hooks/useSheet';
 import { place } from '../hooks/usePhone';
 import { EpicDot } from './icons';
 
@@ -41,6 +42,7 @@ export function ContextMenu({
     el.querySelector('button')?.focus();
   }, [x, y]);
   useDismiss(menu, true, close);
+  useSheet(menu, close);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

@@ -64,16 +64,22 @@ final class StorageCore {
     }
     return String(cString: text)
   }
+  // The databases already checked for a version 1 copy to keep, so each
+  // save after the first skips reading the whole database again.
+  static var checkedLegacy = Set<String>()
   // Keeps a copy of a version 1 database before it is first saved as
   // version 2, since that save drops its change history.
   func backupLegacyDatabase() throws {
+    guard !Self.checkedLegacy.contains(root.path) else { return }
     let backup = root.appendingPathComponent("tasks-v1-backup.sqlite")
-    guard !FileManager.default.fileExists(atPath: backup.path),
+    if !FileManager.default.fileExists(atPath: backup.path),
       let current = try database(),
       let parsed = try? JSONSerialization.jsonObject(with: Data(current.utf8)) as? [String: Any],
       parsed["version"] as? Int == 1
-    else { return }
-    try FileManager.default.copyItem(at: root.appendingPathComponent("tasks.sqlite"), to: backup)
+    {
+      try FileManager.default.copyItem(at: root.appendingPathComponent("tasks.sqlite"), to: backup)
+    }
+    Self.checkedLegacy.insert(root.path)
   }
   var bookmarkURL: URL { root.appendingPathComponent("sync-folder.bookmark") }
   func select(_ url: URL) throws {

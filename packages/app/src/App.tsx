@@ -8,7 +8,15 @@ import {
 } from 'react';
 import * as store from './storage/store';
 import { native, onOpen } from './storage/driver';
-import { confirmAction, showToast, trashTodo, trashTodos } from './feedback';
+import {
+  confirmAction,
+  getConfirmation,
+  showToast,
+  trashTodo,
+  trashTodos,
+} from './feedback';
+import { haptic } from './platform';
+import { slideScreen } from './navigation';
 import type { Task } from './storage/model';
 import { dayKey } from './storage/dates';
 import {
@@ -25,6 +33,7 @@ import { useCommandKey } from './hooks/useCommandKey';
 import { useEditor } from './hooks/useEditor';
 import { useGlide } from './hooks/useGlide';
 import { usePhone } from './hooks/usePhone';
+import { useRowSwipe } from './hooks/useRowSwipe';
 import { useSwipeBack } from './hooks/useSwipeBack';
 import { useSync } from './hooks/useSync';
 import { useTaskKeyboard } from './hooks/useTaskKeyboard';
@@ -55,10 +64,14 @@ import {
 import { ListHeader } from './components/ListHeader';
 import { MovePopover } from './components/MovePopover';
 import { SearchField } from './components/SearchField';
+import { ShowMore } from './components/ShowMore';
 import { Settings, Welcome } from './components/Settings';
 import { Sidebar } from './components/Sidebar';
 import { TaskList } from './components/TaskList';
 import { Toast } from './components/Toast';
+
+// How many completed to-dos the Logbook shows at first, and adds each time.
+const page = 150;
 
 export function App() {
   const { state, ready, error, folder } = useSyncExternalStore(
@@ -77,6 +90,26 @@ export function App() {
   const [trail, setTrail] = useState<View[]>([]);
   const copies = useRef(new Map<View, HTMLElement>());
   const [arrival, setArrival] = useState<'push' | 'pop' | 'swipe'>('push');
+  // While the screen changes under a view transition, which moves the whole
+  // screen, the stylesheet's own slide is left out.
+  const transitioning = useRef(false);
+  const arrive = (how: 'push' | 'pop' | 'swipe') =>
+    setArrival(transitioning.current ? 'swipe' : how);
+  // On the phone, opening a screen slides it in over the last, which
+  // slides a little the other way, and going back does the reverse.
+  function navigate(direction: 'push' | 'pop', change: () => void) {
+    const sliding =
+      phone &&
+      slideScreen(direction, () => {
+        transitioning.current = true;
+        try {
+          change();
+        } finally {
+          transitioning.current = false;
+        }
+      });
+    if (!sliding) change();
+  }
   const mainRef = useRef<HTMLElement>(null);
   const { editing, setEditing, closeEditor, editorArea, footer, addButton } =
     useEditor();
@@ -121,6 +154,9 @@ export function App() {
   // What Search and the Logbook were last searched for, each kept while
   // other views are open.
   const [queries, setQueries] = useState({ search: '', logbook: '' });
+  // The Logbook shows its latest to-dos a page at a time, more as it is
+  // scrolled to the end, starting again for each search.
+  const [logbookPage, setLogbookPage] = useState({ query: '', count: page });
   const searchField = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useDailyTarget();
   const today = dayKey();
@@ -152,21 +188,30 @@ export function App() {
           editing,
           lingering,
         });
+  const logbookCount = logbookPage.query === query ? logbookPage.count : page;
+  const paged =
+    view === 'logbook' && tasks.length > logbookCount
+      ? tasks.filter((t, i) => i < logbookCount || t.id === editing)
+      : tasks;
   // The native apps keep their to-dos in a sync folder, which they need first.
   const welcome = native && ready && !folder;
   // Today's Goal shows its to-dos once the day is planned, and glides them
   // to the end as they are completed and back when opened again.
   const planned = view === 'goal' && !planning && day.goal.length > 0;
   const scroll = useRef<HTMLDivElement>(null);
-  useGlide(scroll, planned);
+  useGlide(scroll, {
+    on: !project?.kanban && view !== 'settings',
+    slow: planned,
+    editing,
+  });
   const groups = (
     view === 'today' || view === 'search'
-      ? groupByList(tasks, library)
+      ? groupByList(paged, library)
       : planned
-        ? groupGoal(tasks, library)
+        ? groupGoal(paged, library)
         : view === 'goal'
           ? []
-          : groupTasks(tasks, view, project ? sectionsOf(project.id) : [])
+          : groupTasks(paged, view, project ? sectionsOf(project.id) : [])
   ).map((group) => ({
     ...group,
     label:
@@ -222,6 +267,37 @@ export function App() {
     setPicks(next);
   }
   useSync();
+  useRowSwipe();
+  // Cmd+Z undoes the last change to the to-dos and lists, and Shift+Cmd+Z
+  // makes it again. In a text field they undo typing instead.
+  const undoKey = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      e.key.toLowerCase() !== 'z' ||
+      !(e.metaKey || e.ctrlKey) ||
+      e.altKey ||
+      e.isComposing ||
+      editing ||
+      getConfirmation() ||
+      (e.target instanceof Element &&
+        e.target.closest('input, textarea, [contenteditable]'))
+    )
+      return;
+    e.preventDefault();
+    setMenu(null);
+    const again = e.shiftKey;
+    void (again ? store.redo() : store.undo()).then((label) =>
+      showToast(
+        label
+          ? `${again ? 'Redid' : 'Undid'} ${label}`
+          : `Nothing to ${again ? 'redo' : 'undo'}`,
+      ),
+    );
+  });
+  useEffect(() => {
+    const keydown = (e: KeyboardEvent) => undoKey(e);
+    document.addEventListener('keydown', keydown);
+    return () => document.removeEventListener('keydown', keydown);
+  }, []);
   // Selects the neighbouring to-do so repeated deletes keep working.
   function leave(task: Task) {
     leaveAll([task]);
@@ -293,6 +369,59 @@ export function App() {
     leave(task);
     void store.setTrashed(task.id, false);
   }
+  // Where to-dos can be put in order by hand: on desktop, in lists that
+  // show them by their place rather than by date or search.
+  const reorderable =
+    !phone &&
+    view !== 'logbook' &&
+    view !== 'trash' &&
+    view !== 'search' &&
+    !(view === 'goal' && planning);
+  // Moves the to-dos `ids` above `target`, or below it, within its group,
+  // and into its section. Groups by list keep their to-dos to that list.
+  function reorder(ids: string[], target: Task, below: boolean) {
+    const group = groups.find((g) => g.tasks.some((t) => t.id === target.id));
+    const moving = ids.filter(
+      (id) => id !== target.id && shown.some((t) => t.id === id),
+    );
+    if (!group || !moving.length || group.key === 'completed') return;
+    if (
+      group.list !== undefined &&
+      moving.some((id) => library.listOf(state.tasks[id]) !== group.list)
+    )
+      return;
+    const at = group.tasks.findIndex((t) => t.id === target.id);
+    const before = below
+      ? (group.tasks.slice(at + 1).find((t) => !moving.includes(t.id))?.id ??
+        null)
+      : target.id;
+    const members = [
+      ...group.tasks,
+      ...moving
+        .filter((id) => !group.tasks.some((t) => t.id === id))
+        .map((id) => state.tasks[id]),
+    ];
+    const section = 'section' in group ? group.section : undefined;
+    const patch = section
+      ? { section: section.id }
+      : project && group.key === 'none'
+        ? { section: '' }
+        : {};
+    void store.reorder(members, moving, before, patch);
+  }
+  // Moves the to-do a place up or down in its group.
+  function nudge(task: Task, step: -1 | 1) {
+    const group = groups.find((g) => g.tasks.some((t) => t.id === task.id));
+    if (!group || group.key === 'completed') return;
+    const at = group.tasks.findIndex((t) => t.id === task.id);
+    const to = at + step;
+    if (to < 0 || to >= group.tasks.length) return;
+    void store.reorder(
+      group.tasks,
+      [task.id],
+      step < 0 ? group.tasks[to].id : (group.tasks[to + 1]?.id ?? null),
+    );
+  }
   useTaskKeyboard({
     tasks: shown,
     selected,
@@ -309,6 +438,7 @@ export function App() {
     remove,
     removeAll,
     edit: setEditing,
+    move: reorderable ? nudge : undefined,
   });
   function openEditor(task: Task) {
     if (choosing) return togglePick(task.id);
@@ -319,7 +449,6 @@ export function App() {
   // `forever` completes a repeating to-do without adding its next occurrence.
   function toggle(task: Task, forever = false) {
     const completed = !task.completed;
-    void store.setCompleted(task.id, completed, forever);
     // Completed to-dos stay briefly in their list before moving to the Logbook.
     const linger =
       completed &&
@@ -328,8 +457,22 @@ export function App() {
         view === 'search' ||
         !!openList) &&
       !task.trashed;
+    // Completing the last of the goal's to-dos is a success.
+    const finishesGoal =
+      completed &&
+      task.planned === today &&
+      day.goal.every((t) => t.id === task.id || t.completed);
+    haptic(finishesGoal ? 'success' : completed ? 'light' : 'selection');
+    void store.setCompleted(task.id, completed, forever).then((edit) => {
+      // The phone has no Cmd+Z, so a to-do leaving its list can be brought back.
+      if (phone && linger && edit !== undefined)
+        showToast(
+          `“${task.title || 'New To-Do'}” completed`,
+          () => void store.undo(edit),
+        );
+    });
     setLinger(task.id, linger);
-    if (linger) setTimeout(() => setLinger(task.id, false), 900);
+    if (linger) setTimeout(() => setLinger(task.id, false), 650);
   }
   function setLinger(id: string, on: boolean) {
     setLingering((current) => {
@@ -342,20 +485,29 @@ export function App() {
   function showView(next: View) {
     if (editing) closeEditor();
     setSelected(null);
-    if (phone && !home && next !== view) remember();
-    else if (home) setTrail([]);
-    setArrival('push');
-    setSelectedView(next);
-    setHome(false);
+    const moves = phone && (home || next !== view);
+    const change = () => {
+      if (phone && !home && next !== view) remember();
+      else if (home) setTrail([]);
+      arrive('push');
+      setSelectedView(next);
+      setHome(false);
+    };
+    if (moves) navigate('push', change);
+    else change();
   }
   function goHome(swiped = false) {
     if (editing) closeEditor();
     setSelected(null);
-    setPlanning(null);
-    setTrail([]);
-    copies.current.clear();
-    setArrival(swiped ? 'swipe' : 'push');
-    setHome(true);
+    const change = () => {
+      setPlanning(null);
+      setTrail([]);
+      copies.current.clear();
+      arrive(swiped ? 'swipe' : 'push');
+      setHome(true);
+    };
+    if (swiped) change();
+    else navigate('pop', change);
   }
   function remember() {
     setTrail([...trail, view]);
@@ -369,10 +521,14 @@ export function App() {
     if (!previous) return goHome(swiped);
     if (editing) closeEditor();
     setSelected(null);
-    setPlanning(null);
-    setTrail(trail.slice(0, trail.lastIndexOf(previous)));
-    setArrival(swiped ? 'swipe' : 'pop');
-    setSelectedView(previous);
+    const change = () => {
+      setPlanning(null);
+      setTrail(trail.slice(0, trail.lastIndexOf(previous)));
+      arrive(swiped ? 'swipe' : 'pop');
+      setSelectedView(previous);
+    };
+    if (swiped) change();
+    else navigate('pop', change);
   }
   // What a swipe back uncovers: the lists, or a copy of the previous screen.
   function behind() {
@@ -607,6 +763,14 @@ export function App() {
     onMove: (_task: Task, anchor: DOMRect) => setMoving(anchor),
     onDate: (_task: Task, anchor: DOMRect) => setDating(anchor),
     onEpic: (_task: Task, anchor: DOMRect) => setPicking(anchor),
+    swipeable: phone && !choosing && view !== 'logbook' && view !== 'trash',
+    onQuickDate: (task: Task, anchor: DOMRect) => {
+      if (editing) closeEditor();
+      setSelected(task.id);
+      setDating(anchor);
+    },
+    onTrash: remove,
+    onReorder: reorderable ? reorder : undefined,
   };
   return (
     <div
@@ -617,6 +781,7 @@ export function App() {
         day={day}
         today={today}
         view={view}
+        ready={ready}
         show={showView}
         openMenu={setMenu}
         addList={(kind) => void addList(kind)}
@@ -742,6 +907,13 @@ export function App() {
               addTask={project && ((section) => void addTask(section))}
               showList={showView}
               {...itemProps}
+            />
+          )}
+          {paged.length < tasks.length && (
+            <ShowMore
+              key={logbookCount}
+              count={tasks.length - paged.length}
+              more={() => setLogbookPage({ query, count: logbookCount + page })}
             />
           )}
           {tasks.length === 0 &&

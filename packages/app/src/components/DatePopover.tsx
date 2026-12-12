@@ -14,6 +14,7 @@ import {
   type Repeat,
 } from '../storage/dates';
 import { useDismiss } from '../hooks/useDismiss';
+import { useSheet } from '../hooks/useSheet';
 import { place } from '../hooks/usePhone';
 import { RepeatIcon } from './icons';
 
@@ -235,6 +236,7 @@ export function DatePopover({
     setMonthState(next);
   }
   useDismiss(root, true, close);
+  useSheet(root, close);
   useLayoutEffect(() => {
     const el = root.current!;
     // Offset sizes ignore the scale the popover opens with.

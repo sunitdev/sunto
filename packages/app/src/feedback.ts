@@ -41,27 +41,40 @@ export function dismissToast(id: number) {
   toast = null;
   emit();
 }
+// The to-dos moved to Trash while their toast shows, and the edits that
+// moved them, so further trashing adds to one toast that puts them all back.
+let trashed: { toast: number; ids: string[]; edits: number[] } | null = null;
+function showTrashed(ids: string[], edit: number | undefined) {
+  const adding = trashed && toast?.id === trashed.toast ? trashed : null;
+  const all = {
+    ids: [...(adding?.ids ?? []), ...ids],
+    edits: [...(adding?.edits ?? [])],
+  };
+  if (edit !== undefined) all.edits.push(edit);
+  const title =
+    all.ids.length === 1 &&
+    store.getSnapshot().state.tasks[all.ids[0]]?.title.trim();
+  // An untitled to-do is deleted when its editor closes, so there is
+  // nothing to put back.
+  if (all.ids.length === 1 && !title) return;
+  const { edits } = all;
+  showToast(
+    title
+      ? `“${title}” moved to Trash`
+      : `${todoCount(all.ids.length)} moved to Trash`,
+    () => {
+      trashed = null;
+      for (const e of [...edits].reverse()) void store.undo(e);
+    },
+  );
+  trashed = { toast: toast!.id, ...all };
+}
 // Moves a to-do to the Trash, offering to put it back. Changes apply in turn,
-// so the title is read once the editor's last edit has landed; an untitled
-// to-do is deleted when its editor closes, so there is nothing to put back.
+// so the title is read once the editor's last edit has landed.
 export function trashTodo(id: string) {
-  void store.setTrashed(id, true).then(() => {
-    const title = store.getSnapshot().state.tasks[id]?.title.trim();
-    if (title)
-      showToast(
-        `“${title}” moved to Trash`,
-        () => void store.setTrashed(id, false),
-      );
-  });
+  trashTodos([id]);
 }
 // Moves several to-dos to the Trash, offering to put them all back.
 export function trashTodos(ids: string[]) {
-  void store
-    .setTrashedAll(ids, true)
-    .then(() =>
-      showToast(
-        `${todoCount(ids.length)} moved to Trash`,
-        () => void store.setTrashedAll(ids, false),
-      ),
-    );
+  void store.setTrashedAll(ids, true).then((edit) => showTrashed(ids, edit));
 }

@@ -24,6 +24,13 @@ public class SuntoStoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDe
       call.reject("Missing storage command")
       return
     }
+    if command == "haptic" {
+      DispatchQueue.main.async {
+        Self.haptic(call.getString("data") ?? "")
+        call.resolve()
+      }
+      return
+    }
     if command == "choose" {
       DispatchQueue.main.async {
         guard self.pickerCall == nil else {
@@ -46,6 +53,18 @@ public class SuntoStoragePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDe
       } catch {
         call.reject(error.localizedDescription)
       }
+    }
+  }
+  // Plays the haptic `kind`: a light, medium or rigid tap, a selection
+  // tick, or a success or warning pattern.
+  static func haptic(_ kind: String) {
+    switch kind {
+    case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+    case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    case "selection": UISelectionFeedbackGenerator().selectionChanged()
+    case "medium": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    case "rigid": UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+    default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
   }
   // The widget's copy of Today's Goal, and the to-dos ticked in it, or nil

@@ -47,11 +47,11 @@
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.7",
-    "globals": "latest",
+    "globals": "17.14.0",
     "husky": "9.1.7",
     "lint-staged": "16.4.0",
     "prettier": "3.10.1",
     "typescript": "^6.0.0",
-    "typescript-eslint": "latest"
+    "typescript-eslint": "8.72.2"
   }
 }

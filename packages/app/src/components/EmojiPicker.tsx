@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useDismiss } from '../hooks/useDismiss';
+import { useSheet } from '../hooks/useSheet';
 import { place } from '../hooks/usePhone';
 import { getPlatform, showEmojiPanel } from '../platform';
 
@@ -32,6 +33,7 @@ export function EmojiPicker({
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   useDismiss(root, true, close);
+  useSheet(root, close);
   useLayoutEffect(() => {
     const el = root.current!;
     // Offset sizes ignore the scale the popover opens with.

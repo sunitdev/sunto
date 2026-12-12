@@ -1,6 +1,7 @@
 // Pure queries over the stored state that decide what each view shows.
 import type { View } from '../views';
 import type { State, Task } from './model';
+import { rank } from './ops';
 
 export const completedTime = (t: Task) => t.completedAt || t.created;
 
@@ -20,24 +21,45 @@ export function organize(state: State) {
   );
   const todos = live.filter((t) => t.kind === 'task');
   const sections = live.filter((t) => t.kind === 'section').sort(oldestFirst);
+  // Records grouped by their list, so each lookup is direct.
+  const byList = (records: Task[]) => {
+    const map = new Map<string, Task[]>();
+    for (const r of records) {
+      const group = map.get(r.list);
+      if (group) group.push(r);
+      else map.set(r.list, [r]);
+    }
+    return map;
+  };
+  const sectionMap = byList(sections);
+  const none: Task[] = [];
   // A project's sections, in the order they were added.
-  const sectionsOf = (project: string) =>
-    sections.filter((s) => s.list === project);
+  const sectionsOf = (project: string) => sectionMap.get(project) ?? none;
   const epics = live.filter((t) => t.kind === 'epic').sort(oldestFirst);
+  const epicMap = byList(epics);
+  const epicById = new Map(epics.map((e) => [e.id, e]));
   // A project's epics, in the order they were added.
-  const epicsOf = (project: string) => epics.filter((e) => e.list === project);
+  const epicsOf = (project: string) => epicMap.get(project) ?? none;
   // A to-do's epic, if it is still one of its project's.
-  const epicOf = (t: Task) =>
-    t.epic
-      ? epics.find((e) => e.id === t.epic && e.list === t.list)
-      : undefined;
+  const epicOf = (t: Task) => {
+    const epic = t.epic ? epicById.get(t.epic) : undefined;
+    return epic?.list === t.list ? epic : undefined;
+  };
   // To-dos whose project was deleted on another device fall back to the Inbox.
   const listOf = (t: Task) => (lists[t.list] ? t.list : '');
   const areaOf = (p: Task) => (lists[p.list]?.kind === 'area' ? p.list : '');
+  // How many of each list's to-dos are not trashed, and how many of those
+  // are completed.
+  const tally = new Map<string, [number, number]>();
+  for (const t of todos)
+    if (!t.trashed) {
+      const [all, done] = tally.get(t.list) ?? [0, 0];
+      tally.set(t.list, [all + 1, done + (t.completed ? 1 : 0)]);
+    }
   // The share of a list's to-dos that are completed.
   function progress(id: string) {
-    const all = todos.filter((t) => t.list === id && !t.trashed);
-    return all.length ? all.filter((t) => t.completed).length / all.length : 0;
+    const [all, done] = tally.get(id) ?? [0, 0];
+    return all ? done / all : 0;
   }
   const inboxCount = todos.filter(
     (t) => !listOf(t) && !t.trashed && !t.completed && t.title.trim(),
@@ -90,13 +112,25 @@ export type Day = ReturnType<typeof dayPlan>;
 // Text in lower case without accents, so searches ignore both.
 const fold = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+// Each to-do's folded title and notes. Records are replaced, never changed,
+// so a record's text is folded once.
+const folded = new WeakMap<Task, string>();
+function textOf(t: Task) {
+  let text = folded.get(t);
+  if (text === undefined) {
+    text = fold(`${t.title}\n${t.notes}`);
+    folded.set(t, text);
+  }
+  return text;
+}
+// The folded words of the last query, which every to-do is matched against.
+let last = { query: '', words: [''] };
 // Whether every word of `query` is in the to-do's title or notes. An empty
 // query matches every to-do.
 export function matches(t: Task, query: string) {
-  const text = fold(`${t.title}\n${t.notes}`);
-  return fold(query)
-    .split(/\s+/)
-    .every((word) => text.includes(word));
+  if (last.query !== query) last = { query, words: fold(query).split(/\s+/) };
+  const text = textOf(t);
+  return last.words.every((word) => text.includes(word));
 }
 
 // The to-dos `view` shows, in display order. `list` is the open project or
@@ -140,7 +174,7 @@ export function visibleTasks(
         ? (a, b) => completedTime(b) - completedTime(a)
         : view === 'trash'
           ? (a, b) => b.trashedAt - a.trashedAt
-          : (a, b) => b.created - a.created || a.id.localeCompare(b.id),
+          : (a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id),
     );
 }
 

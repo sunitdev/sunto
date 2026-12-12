@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import * as store from '../storage/store';
 import { confirmAction } from '../feedback';
 import type { Task } from '../storage/model';
+import { maxLength } from '../storage/model';
 import { useDraft } from '../hooks/useDraft';
 import { ContextMenu } from './ContextMenu';
 import { EmojiPicker } from './EmojiPicker';
@@ -63,6 +64,7 @@ export function SectionHeader({
       )}
       <input
         className="section-title"
+        maxLength={maxLength.title}
         // A new section starts untitled, ready to be named.
         autoFocus={!section.title}
         aria-label="Section name"

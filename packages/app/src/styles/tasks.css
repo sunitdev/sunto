@@ -783,3 +783,77 @@
     height: 14px;
   }
 }
+/* Where to-dos dragged over a row would be placed: above or below it. */
+.task-item.drop-above {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.task-item.drop-below {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+/* The Logbook's next page, shown as it scrolls into view. */
+.show-more {
+  align-self: center;
+  margin: 14px 0 4px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  color: var(--link);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* On the phone, a to-do swiped to the left slides over its actions (see
+   useRowSwipe), which follow the swipe and are hidden otherwise. Swiped
+   far enough, Trash takes the whole width. */
+.row-actions {
+  display: none;
+}
+@media (width < 700px) {
+  .task-item[data-swipe] {
+    position: relative;
+  }
+  .task-item.is-sliding {
+    overflow: hidden;
+  }
+  .task-item.is-sliding > .task-row {
+    position: relative;
+    z-index: 1;
+    background: var(--bg);
+  }
+  .task-item.is-sliding > .row-actions {
+    position: absolute;
+    inset: 0 0 0 auto;
+    display: flex;
+    width: max(148px, var(--swipe, 0px));
+  }
+  .row-actions button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 74px;
+    overflow: hidden;
+    color: #fff;
+    font-size: 12px;
+    line-height: 14px;
+    font-weight: 600;
+    transition:
+      width 0.2s var(--ease-out),
+      opacity 0.15s ease;
+  }
+  .row-actions svg {
+    flex: none;
+    width: 22px;
+    height: 22px;
+  }
+  .row-date {
+    background: var(--accent);
+  }
+  .row-trash {
+    flex: 1;
+    background: var(--danger);
+  }
+  .is-armed .row-date {
+    width: 0;
+    opacity: 0;
+  }
+}

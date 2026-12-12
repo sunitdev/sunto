@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import * as store from '../storage/store';
 import type { Task } from '../storage/model';
 import type { Day, Library } from '../storage/selectors';
@@ -14,11 +14,13 @@ export function Sidebar({
   day,
   today,
   view,
+  ready,
   show,
   openMenu,
   addList,
 }: {
   library: Library;
+  ready: boolean;
   day: Day;
   today: string;
   view: View;
@@ -42,6 +44,13 @@ export function Sidebar({
   // The list ('' for the Inbox) that a dragged to-do would move to.
   const [taskDrop, setTaskDrop] = useState<string | null>(null);
   const [collapsed, toggleArea] = useCollapsedAreas();
+  // Counts pop when they change, but not as they first appear on launch.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => setSettled(true));
+    return () => cancelAnimationFrame(frame);
+  }, [ready]);
   function taskTarget(list: string) {
     return taskDropTarget(
       (over) =>
@@ -145,7 +154,7 @@ export function Sidebar({
     );
   }
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar${settled ? ' is-settled' : ''}`}>
       <nav className="sidebar-nav" aria-label="Lists">
         {(['inbox', 'today', 'goal', 'logbook', 'trash'] as const).map((v) => (
           <button

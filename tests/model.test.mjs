@@ -367,3 +367,21 @@ test('list fields validate their types and default older records to Inbox to-dos
       }),
     );
 });
+test('text longer than a field holds is refused, from a sync file or an edit', () => {
+  const s = mutate(device('a'), 'task', { title: 'Kept' });
+  assert.throws(
+    () => mutate(s, 'task', { title: 'x'.repeat(10_001) }),
+    /too long/,
+  );
+  assert.throws(
+    () => mutate(s, 'task', { list: 'x'.repeat(1_001) }),
+    /too long/,
+  );
+  assert.equal(
+    mutate(s, 'task', { notes: 'x'.repeat(200_000) }).tasks.task.notes.length,
+    200_000,
+  );
+  const remote = JSON.parse(file(mutate(device('b'), 'x', { title: 'X' })));
+  remote.tasks.x.title = 'x'.repeat(10_001);
+  assert.throws(() => mergeSnapshot(s, remote));
+});

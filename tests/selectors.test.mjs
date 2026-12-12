@@ -2,19 +2,30 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
-const source = readFileSync(
-  new URL('../packages/app/src/storage/selectors.ts', import.meta.url),
-  'utf8',
+const compile = (text) =>
+  'data:text/javascript;base64,' +
+  Buffer.from(
+    ts.transpileModule(text, {
+      compilerOptions: {
+        module: ts.ModuleKind.ESNext,
+        target: ts.ScriptTarget.ES2022,
+      },
+    }).outputText,
+  ).toString('base64');
+const read = (name) =>
+  readFileSync(
+    new URL(`../packages/app/src/storage/${name}.ts`, import.meta.url),
+    'utf8',
+  );
+const datesURL = compile(read('dates'));
+const opsURL = compile(
+  read('ops').replace(/(['"])\.\/dates\1/, JSON.stringify(datesURL)),
 );
-const code = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.ESNext,
-    target: ts.ScriptTarget.ES2022,
-  },
-}).outputText;
 const { organize, visibleTasks, groupTasks, groupByList, dayPlan } =
   await import(
-    'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
+    compile(
+      read('selectors').replace(/(['"])\.\/ops\1/, JSON.stringify(opsURL)),
+    )
   );
 const DAY = 86400000;
 const record = (id, fields = {}) => ({
@@ -38,6 +49,7 @@ const record = (id, fields = {}) => ({
   trashedAt: 0,
   deleted: false,
   created: 1,
+  order: 0,
   stamps: {},
   ...fields,
 });
@@ -289,4 +301,37 @@ test('Today groups to-dos by list in sidebar order, skipping empty lists', () =>
       ['in-area', ['a']],
     ],
   );
+});
+
+test('to-dos moved by hand keep their place; the rest sit newest first', () => {
+  const lib = library(
+    record('old', { created: 1 }),
+    record('new', { created: 3 }),
+    record('moved', { created: 2, order: 0.5 }),
+    record('top', { created: 1, order: 9 }),
+  );
+  assert.deepEqual(show(lib, 'inbox'), ['top', 'new', 'old', 'moved']);
+});
+test('progress and section and epic lookups use the to-dos of each list', () => {
+  const lib = library(
+    record('p', { kind: 'project' }),
+    record('s', { kind: 'section', list: 'p' }),
+    record('e', { kind: 'epic', list: 'p' }),
+    record('a', { list: 'p', completed: true, epic: 'e' }),
+    record('b', { list: 'p', epic: 'e' }),
+    record('c', { list: 'p', trashed: true, completed: true }),
+    record('stray', { list: '', epic: 'e' }),
+  );
+  assert.equal(lib.progress('p'), 0.5);
+  assert.equal(lib.progress('none'), 0);
+  assert.deepEqual(
+    lib.sectionsOf('p').map((x) => x.id),
+    ['s'],
+  );
+  assert.deepEqual(
+    lib.epicsOf('p').map((x) => x.id),
+    ['e'],
+  );
+  assert.equal(lib.epicOf(lib.todos.find((t) => t.id === 'a')).id, 'e');
+  assert.equal(lib.epicOf(lib.todos.find((t) => t.id === 'stray')), undefined);
 });

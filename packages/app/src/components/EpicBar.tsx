@@ -2,6 +2,7 @@ import { Fragment, useCallback, useState } from 'react';
 import * as store from '../storage/store';
 import { confirmAction } from '../feedback';
 import type { Task } from '../storage/model';
+import { maxLength } from '../storage/model';
 import type { Library } from '../storage/selectors';
 import { taskDropTarget } from '../drag';
 import { useDraft } from '../hooks/useDraft';
@@ -162,6 +163,7 @@ function EpicName({ epic, done }: { epic: Task; done: () => void }) {
   return (
     <input
       className="epic-name"
+      maxLength={maxLength.title}
       style={epicStyle(epic)}
       autoFocus
       aria-label="Epic name"

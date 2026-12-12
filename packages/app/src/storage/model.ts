@@ -6,7 +6,8 @@
 // sections.
 // A to-do's `date` is the day it is due ('YYYY-MM-DD', '' for none), `repeat`
 // its repeat rule as JSON ('' for none), and `planned` the day it was picked
-// for that day's goal.
+// for that day's goal. `order` places a to-do among its list's when it was
+// moved by hand (0 for where its creation puts it); higher comes first.
 export type Kind = 'task' | 'project' | 'area' | 'section' | 'epic';
 export type Fields = {
   kind: Kind;
@@ -28,6 +29,7 @@ export type Fields = {
   trashedAt: number;
   deleted: boolean;
   created: number;
+  order: number;
 };
 // A legacy (version 1) sync change: one edit to one record.
 export type Change = {
@@ -83,8 +85,9 @@ const keys = [
   'trashedAt',
   'deleted',
   'created',
+  'order',
 ];
-const numbers = ['created', 'completedAt', 'trashedAt'];
+const numbers = ['created', 'completedAt', 'trashedAt', 'order'];
 const strings = [
   'kind',
   'list',
@@ -100,6 +103,16 @@ const strings = [
   'notes',
 ];
 const kinds = ['task', 'project', 'area', 'section', 'epic'];
+// The longest text each field can hold, so a corrupt or hostile sync file
+// can't stall the app. Other text fields hold ids, days, colours or rules.
+export const maxLength: Record<string, number> = {
+  title: 10_000,
+  notes: 200_000,
+  deletedFrom: 10_000,
+};
+const otherLength = 1_000;
+// The most records a sync file can hold.
+const maxRecords = 200_000;
 const isId = (v: unknown): v is string =>
   typeof v === 'string' &&
   /^[a-zA-Z0-9-]{1,100}$/.test(v) &&
@@ -110,6 +123,10 @@ function validatePatch(patch: unknown): Partial<Fields> {
   if (!patch || typeof patch !== 'object') throw Error('Invalid task fields');
   const p = patch as Record<string, unknown>;
   for (const [key, v] of Object.entries(p)) {
+    if (typeof v === 'string' && v.length > (maxLength[key] ?? otherLength))
+      throw Error(
+        `The ${key === 'deletedFrom' ? 'list name' : key} is too long`,
+      );
     if (
       !keys.includes(key) ||
       (numbers.includes(key)
@@ -157,7 +174,8 @@ export function validateSnapshot(value: unknown): Snapshot {
     typeof s.seen !== 'object' ||
     !Object.entries(s.seen).every(([d, r]) => isId(d) && isRevision(r)) ||
     !s.tasks ||
-    typeof s.tasks !== 'object'
+    typeof s.tasks !== 'object' ||
+    Object.keys(s.tasks).length > maxRecords
   )
     throw Error('Unsupported or malformed sync file');
   const tasks: Record<string, Task> = {};
@@ -217,6 +235,7 @@ const blank = (id: string): Task => ({
   trashedAt: 0,
   deleted: false,
   created: 0,
+  order: 0,
   stamps: {},
 });
 // Deletion is permanent, so a deleted record keeps only its tombstone.
@@ -327,6 +346,8 @@ export function purge(state: State, others: State[]): State {
   );
   return { ...state, tasks };
 }
+// The longest sync file read, in characters.
+const maxFileLength = 100_000_000;
 // Devices whose files have not changed in this long are treated as gone.
 export const retireAfter = 90 * 24 * 60 * 60 * 1000;
 export type Folder = { files?: string[]; legacy?: string[]; pending?: boolean };
@@ -350,6 +371,7 @@ export function reconcile(state: State, folder: Folder, now: number) {
     }
   for (const text of folder.files ?? [])
     try {
+      if (text.length > maxFileLength) throw Error('Sync file is too large');
       const remote = validateSnapshot(JSON.parse(text));
       if (remote.device === state.device) continue;
       next = mergeSnapshot(next, remote);

@@ -27,6 +27,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "blank.html",
       {
         "from": "../../packages/app/dist",
         "to": "renderer"
@@ -41,6 +42,16 @@
     },
     "asarUnpack": [
       "bin/sunto-storage"
-    ]
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false,
+      "resetAdHocDarwinSignature": true
+    }
   }
 }

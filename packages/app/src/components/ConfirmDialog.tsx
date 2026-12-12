@@ -48,6 +48,19 @@ function Dialog({ request }: { request: Confirmation }) {
             e.preventDefault();
             finish(false);
           }
+          // Tab moves between the dialog's buttons and never leaves it.
+          if (e.key === 'Tab') {
+            const buttons = [
+              ...e.currentTarget.querySelectorAll<HTMLButtonElement>('button'),
+            ];
+            const at = buttons.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            e.preventDefault();
+            buttons[
+              (at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length
+            ]?.focus();
+          }
         }}
       >
         <h2 id="dialog-title">{title}</h2>

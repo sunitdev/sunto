@@ -102,6 +102,7 @@ export function completion(
         date: nextDate(task.date, rule),
         repeat: task.repeat,
         created: task.created,
+        order: task.order,
       },
     ],
   ];
@@ -156,4 +157,41 @@ export function listDeletion(state: State, id: string): Changes {
     ]),
     [id, { deleted: true }],
   ];
+}
+// Where a to-do sits among its list's: higher comes first. A to-do never
+// moved by hand sits where its creation puts it, newest first.
+export const rank = (t: Fields) => t.order || t.created;
+// The gap left between to-dos placed in turn.
+const step = 1000;
+// Places the to-dos `ids` together just above `before` among `shown`, a
+// group of to-dos in display order, or at its end without `before`. They
+// take orders between their new neighbours' ranks, or the whole group is
+// numbered again when those are too close to split.
+export function reordering(
+  shown: (Fields & { id: string })[],
+  ids: string[],
+  before: string | null,
+): Changes {
+  const moving = ids.flatMap((id) => shown.find((t) => t.id === id) ?? []);
+  const rest = shown.filter((t) => !ids.includes(t.id));
+  if (!moving.length) return [];
+  const at =
+    before === null ? rest.length : rest.findIndex((t) => t.id === before);
+  const index = at < 0 ? rest.length : at;
+  const above = rest[index - 1];
+  const below = rest[index];
+  const n = moving.length;
+  const hi = above
+    ? rank(above)
+    : below
+      ? rank(below) + (n + 1) * step
+      : Date.now();
+  // Orders stay above 0, which means none.
+  const lo = below ? rank(below) : Math.max(hi - (n + 1) * step, hi / 2);
+  const gap = (hi - lo) / (n + 1);
+  if (gap > 0.001)
+    return moving.map((t, i) => [t.id, { order: hi - gap * (i + 1) }]);
+  const final = [...rest.slice(0, index), ...moving, ...rest.slice(index)];
+  const top = Math.max(...final.map(rank)) + step;
+  return final.map((t, i) => [t.id, { order: top - step * (i + 1) }]);
 }

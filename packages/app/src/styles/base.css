@@ -18,9 +18,96 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   --accent: #0a6cf0;
-  /* Things enter easing out, and spring back from a press. */
+  /* Things enter easing out, and spring back from a press. The springs are
+     sampled from a damped spring (damping 0.62, and a gentler 0.8), which
+     overshoots and settles as a real one does. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --spring: linear(
+    0,
+    0.031,
+    0.11,
+    0.218,
+    0.343,
+    0.471,
+    0.594,
+    0.707,
+    0.806,
+    0.888,
+    0.955,
+    1.005,
+    1.041,
+    1.065,
+    1.078,
+    1.083,
+    1.082,
+    1.076,
+    1.068,
+    1.058,
+    1.047,
+    1.037,
+    1.027,
+    1.018,
+    1.011,
+    1.005,
+    1.001,
+    0.997,
+    0.995,
+    0.994,
+    0.993,
+    0.993,
+    0.993,
+    0.994,
+    0.995,
+    0.996,
+    0.997,
+    0.998,
+    0.998,
+    0.999,
+    1
+  );
+  --spring-soft: linear(
+    0,
+    0.019,
+    0.066,
+    0.134,
+    0.213,
+    0.298,
+    0.384,
+    0.467,
+    0.547,
+    0.62,
+    0.686,
+    0.745,
+    0.796,
+    0.841,
+    0.878,
+    0.91,
+    0.936,
+    0.957,
+    0.973,
+    0.986,
+    0.996,
+    1.003,
+    1.009,
+    1.012,
+    1.014,
+    1.015,
+    1.015,
+    1.015,
+    1.014,
+    1.013,
+    1.012,
+    1.01,
+    1.009,
+    1.008,
+    1.007,
+    1.006,
+    1.005,
+    1.004,
+    1.003,
+    1.002,
+    1
+  );
   --gutter: max(48px, calc((100% - 880px) / 2));
   /* Apple's system palette. */
   --bg: #fff;

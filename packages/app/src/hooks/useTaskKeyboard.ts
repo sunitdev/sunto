@@ -7,7 +7,8 @@ import { phoneQuery } from './usePhone';
 // it and Escape clears the selection. Shift with an arrow key picks the
 // to-dos from the selected one to the next, and Cmd+A picks them all; then
 // Backspace/Delete removes every picked to-do. Keys are ignored while
-// `paused`. Clicking anywhere other than a to-do, its menu or a popover also
+// `paused`. With `move`, Cmd+Option with an arrow key moves the selected
+// to-do a place up or down. Clicking anywhere other than a to-do, its menu or a popover also
 // clears the selection, and keyboard focus follows it.
 export function useTaskKeyboard({
   tasks,
@@ -19,6 +20,7 @@ export function useTaskKeyboard({
   remove,
   removeAll,
   edit,
+  move,
 }: {
   tasks: Task[];
   selected: string | null;
@@ -29,6 +31,7 @@ export function useTaskKeyboard({
   remove: (task: Task) => void;
   removeAll: (tasks: Task[]) => void;
   edit: (id: string) => void;
+  move?: (task: Task, step: -1 | 1) => void;
 }) {
   const onKey = useRef((e: KeyboardEvent) => void e);
   useEffect(() => {
@@ -83,6 +86,16 @@ export function useTaskKeyboard({
         e.preventDefault();
         if (i < 0) select(tasks[0].id);
         pick(tasks.map((t) => t.id));
+        return;
+      }
+      if (
+        (e.key === 'ArrowDown' || e.key === 'ArrowUp') &&
+        (e.metaKey || e.ctrlKey) &&
+        e.altKey
+      ) {
+        e.preventDefault();
+        if (move && i >= 0 && picked.length < 2)
+          move(tasks[i], e.key === 'ArrowDown' ? 1 : -1);
         return;
       }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

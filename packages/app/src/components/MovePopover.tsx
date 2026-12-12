@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { Task } from '../storage/model';
 import type { Library } from '../storage/selectors';
 import { useDismiss } from '../hooks/useDismiss';
+import { useSheet } from '../hooks/useSheet';
 import { place } from '../hooks/usePhone';
 import { untitled } from '../views';
 import { ListIcon, SectionIcon, TrayIcon } from './icons';
@@ -63,6 +64,7 @@ export function MovePopover({
     setDrill(list);
   }
   useDismiss(root, true, close);
+  useSheet(root, close);
   useLayoutEffect(() => {
     const el = root.current!;
     // Offset sizes ignore the scale the popover opens with.

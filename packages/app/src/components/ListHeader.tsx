@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import * as store from '../storage/store';
 import type { Task } from '../storage/model';
+import { maxLength } from '../storage/model';
 import { useDraft } from '../hooks/useDraft';
 import { untitled } from '../views';
 import { ContextMenu, type MenuItem } from './ContextMenu';
@@ -76,6 +77,7 @@ export function ListHeader({
         </button>
         <input
           className="list-title"
+          maxLength={maxLength.title}
           // A new list starts untitled, ready to be named.
           autoFocus={!list.title}
           aria-label={list.kind === 'area' ? 'Area name' : 'Project name'}
@@ -97,6 +99,7 @@ export function ListHeader({
       </header>
       <textarea
         className="list-notes"
+        maxLength={maxLength.notes}
         aria-label="Description"
         placeholder="Notes"
         rows={2}

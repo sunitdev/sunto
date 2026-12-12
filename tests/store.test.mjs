@@ -148,7 +148,8 @@ test('sync merges other devices and legacy files, then removes legacy files only
   const store = await import(compile(source + '\n// sync test instance'));
   await store.start();
   await store.chooseFolder();
-  assert.deepEqual(calls.slice(-4), ['save', 'pull', 'save', 'push']);
+  // The state was saved on loading, so a sync saves only what it merged.
+  assert.deepEqual(calls.slice(-4), ['choose', 'pull', 'save', 'push']);
   const { state } = store.getSnapshot();
   assert.equal(state.tasks.remote.title, 'From the phone');
   assert.equal(state.tasks.old.kind, 'project');
@@ -452,4 +453,141 @@ test('to-dos ticked in the widget are applied as of when they were ticked, then 
   assert.equal(tasks[call].completed, false);
   assert.equal(tasks[call].completedAt, 0);
   assert.equal(tasks.gone, undefined);
+});
+test('an idle sync neither saves nor rewrites the folder file, and a loaded database is not saved again', async () => {
+  let saved;
+  const calls = [];
+  globalThis.suntoTestRequest = async (command, data) => {
+    calls.push(command);
+    if (command === 'load') return { data: saved, folder: 'Sunto' };
+    if (command === 'save') saved = data;
+    if (command === 'pull') return { files: [] };
+    return {};
+  };
+  const driverURL = compile(
+    'export const native = true; export const request = (command, data) => globalThis.suntoTestRequest(command, data);',
+  );
+  const load = (tag) =>
+    import(
+      compile(
+        readFileSync(
+          new URL('../packages/app/src/storage/store.ts', import.meta.url),
+          'utf8',
+        )
+          .replace(/(['"])\.\/model\1/, JSON.stringify(modelURL))
+          .replace(/(['"])\.\/driver\1/, JSON.stringify(driverURL))
+          .replace(/(['"])\.\/widget\1/, JSON.stringify(widgetURL))
+          .replace(/(['"])\.\/ops\1/g, JSON.stringify(opsURL)) + `\n// ${tag}`,
+      )
+    );
+  const first = await load('idle test instance');
+  await first.start();
+  assert.deepEqual(calls, ['load', 'save']);
+  await first.sync();
+  assert.deepEqual(calls.slice(2), ['pull', 'push']);
+  calls.length = 0;
+  await first.sync();
+  await first.sync();
+  assert.deepEqual(calls, ['pull', 'pull']);
+  await first.add('', '', { title: 'Changed' });
+  calls.length = 0;
+  await first.sync();
+  assert.deepEqual(calls, ['pull', 'push']);
+  // Reopened, the saved database loads without being written.
+  calls.length = 0;
+  const second = await load('reopened test instance');
+  await second.start();
+  assert.deepEqual(calls, ['load']);
+  delete globalThis.suntoTestRequest;
+});
+test('undo reverses edits, merges typing, and redo makes them again', async () => {
+  let saved;
+  globalThis.suntoTestRequest = async (command, data) => {
+    if (command === 'save') saved = data;
+    return command === 'load' ? { data: saved } : {};
+  };
+  const driverURL = compile(
+    'export const native = false; export const request = (command, data) => globalThis.suntoTestRequest(command, data);',
+  );
+  const source = readFileSync(
+    new URL('../packages/app/src/storage/store.ts', import.meta.url),
+    'utf8',
+  )
+    .replace(/(['"])\.\/model\1/, JSON.stringify(modelURL))
+    .replace(/(['"])\.\/driver\1/, JSON.stringify(driverURL))
+    .replace(/(['"])\.\/widget\1/, JSON.stringify(widgetURL))
+    .replace(/(['"])\.\/ops\1/g, JSON.stringify(opsURL));
+  const store = await import(compile(source + '\n// undo test instance'));
+  await store.start();
+  const tasks = () => store.getSnapshot().state.tasks;
+  const id = await store.add();
+  await store.update(id, { title: 'Bu' });
+  await store.update(id, { title: 'Buy milk' });
+  await store.update(id, { notes: 'Oat' });
+  const other = await store.add('', '', { title: 'Call home' });
+  await store.update(other, { title: 'Call mum' });
+  await store.update(other, { date: '2026-03-10' });
+  await store.setCompleted(id, true);
+  assert.equal(await store.undo(), 'Complete');
+  assert.equal(tasks()[id].completed, false);
+  assert.equal(await store.undo(), 'Edit');
+  assert.equal(tasks()[other].date, '');
+  assert.equal(tasks()[other].title, 'Call mum');
+  // Undoing a typed title goes back to before the typing.
+  await store.undo();
+  assert.equal(tasks()[other].deleted, true);
+  assert.equal(await store.redo(), 'Edit');
+  assert.equal(tasks()[other].date, '');
+  // An edit undone from its toast leaves the others.
+  const trashed = await store.setTrashed(id, true);
+  await store.update(id, { title: 'Buy oat milk' });
+  await store.undo(trashed);
+  assert.equal(tasks()[id].trashed, false);
+  assert.equal(tasks()[id].title, 'Buy oat milk');
+  // An untitled to-do closed unnamed leaves nothing to undo.
+  const blank = await store.add();
+  await store.update(blank, { deleted: true });
+  assert.equal(await store.undo(), 'Edit');
+  assert.equal(tasks()[id].title, 'Buy milk');
+  // Repeating to-dos: undoing completion removes the next occurrence.
+  const daily = await store.add('', '', {
+    title: 'Stretch',
+    date: '2026-03-10',
+    repeat: JSON.stringify({ freq: 'daily', interval: 1 }),
+  });
+  await store.setCompleted(daily, true);
+  await store.undo();
+  assert.equal(tasks()[daily].completed, false);
+  assert.ok(tasks()[daily].repeat);
+  assert.equal(
+    Object.values(tasks()).filter((t) => t.title === 'Stretch' && !t.deleted)
+      .length,
+    1,
+  );
+  assert.equal(await store.redo(), undefined);
+  delete globalThis.suntoTestRequest;
+});
+test('reordering places to-dos between their neighbours, numbering the group again when they are too close', async () => {
+  const { reordering, rank } = await import(opsURL);
+  const at = (id, created, order = 0) => ({ id, created, order });
+  const shown = [at('a', 3000), at('b', 2000), at('c', 1000)];
+  const sort = (changes) => {
+    const next = shown.map((t) => {
+      const c = changes.find(([id]) => id === t.id);
+      return c ? { ...t, ...c[1] } : t;
+    });
+    return next
+      .sort((x, y) => rank(y) - rank(x))
+      .map((t) => t.id)
+      .join('');
+  };
+  assert.equal(sort(reordering(shown, ['c'], 'a')), 'cab');
+  assert.equal(sort(reordering(shown, ['a'], null)), 'bca');
+  assert.equal(sort(reordering(shown, ['a'], 'c')), 'bac');
+  assert.equal(sort(reordering(shown, ['a', 'b'], null)), 'cab');
+  const tight = [at('a', 1000.0005), at('b', 1000.0004), at('c', 1000.0003)];
+  const renumbered = reordering(tight, ['c'], 'b');
+  assert.equal(renumbered.length, 3);
+  const order = Object.fromEntries(renumbered.map(([id, p]) => [id, p.order]));
+  assert.ok(order.a > order.c && order.c > order.b);
 });

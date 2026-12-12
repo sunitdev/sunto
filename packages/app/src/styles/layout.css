@@ -131,6 +131,8 @@ h1 {
   stroke-width: 2.2;
 }
 .task-scroll {
+  /* Rows leaving fade from where they were, placed in here. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

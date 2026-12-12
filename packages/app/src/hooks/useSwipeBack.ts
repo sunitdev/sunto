@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { getConfirmation } from '../feedback';
+import { haptic } from '../platform';
 import { phoneQuery } from './usePhone';
 
 const settle = 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1)';
@@ -66,7 +67,10 @@ export function useSwipeBack(
       busy = true;
       const { main, below } = current;
       const end = () => {
-        if (done) flushSync(() => latest.current.back());
+        if (done) {
+          haptic('light');
+          flushSync(() => latest.current.back());
+        }
         main.style.transition = main.style.transform = '';
         main.parentElement?.classList.remove('is-swiping');
         if (below) {
@@ -146,7 +150,12 @@ export function useSwipeBack(
   }, []);
 }
 function blocked(e: TouchEvent, touch: Touch) {
-  if (document.querySelector('.popover, .context-menu, .dialog, .welcome'))
+  // A to-do's swiped-open actions close before anything goes back.
+  if (
+    document.querySelector(
+      '.popover, .context-menu, .dialog, .welcome, .task-item.is-sliding',
+    )
+  )
     return true;
   if (touch.clientX < 24) return false;
   for (
