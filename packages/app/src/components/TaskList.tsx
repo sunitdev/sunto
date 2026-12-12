@@ -1,5 +1,11 @@
-import { useState, type DragEvent, type RefObject } from 'react';
+import {
+  useState,
+  type DragEvent,
+  type PointerEvent,
+  type RefObject,
+} from 'react';
 import type { Task } from '../storage/model';
+import { checklistProgress } from '../storage/checklist';
 import { completedTime, type Group, type Library } from '../storage/selectors';
 import { draggedTasks, startTaskDrag, taskType } from '../drag';
 import { longPress } from '../longPress';
@@ -8,7 +14,9 @@ import { Check } from './Check';
 import { Editor } from './Editor';
 import {
   CalendarIcon,
+  ChecklistIcon,
   EpicDot,
+  GripIcon,
   InboxIcon,
   ListIcon,
   Plus,
@@ -45,6 +53,8 @@ export type ItemProps = {
   // On desktop, to-dos dragged onto this one go above it, or below it when
   // `below`, if they can be placed by hand here.
   onReorder?: (ids: string[], target: Task, below: boolean) => void;
+  // On the phone while reordering, a grip on each to-do drags it into place.
+  onArrange?: (e: PointerEvent<HTMLElement>) => void;
 };
 // Which half of the row under the pointer a dragged to-do would land in.
 const dropClasses = ['drop-above', 'drop-below'];
@@ -78,6 +88,7 @@ export function TaskItem({
   onQuickDate,
   onTrash,
   onReorder,
+  onArrange,
 }: ItemProps & { task: Task }) {
   const [dragging, setDragging] = useState(false);
   const archive = view === 'logbook' || view === 'trash';
@@ -85,6 +96,7 @@ export function TaskItem({
   const listName = list ? list.title || untitled(list) : task.deletedFrom;
   const due = task.date && !task.completed && dueLabel(task.date, today);
   const epic = library.epicOf(task);
+  const steps = checklistProgress(task.checklist);
   const swipes = swipeable && editing !== task.id;
   const reorder = onReorder && editing !== task.id ? onReorder : undefined;
   return (
@@ -219,6 +231,15 @@ export function TaskItem({
                 <span className="task-list-name">{listName}</span>
               )}
             </button>
+            {steps && (
+              <span
+                className={`task-checklist${steps.done === steps.total ? ' is-done' : ''}`}
+                aria-label={`Checklist: ${steps.done} of ${steps.total} done`}
+              >
+                <ChecklistIcon />
+                {steps.done}/{steps.total}
+              </span>
+            )}
             {epic && (
               <span className="task-epic" style={epicStyle(epic)}>
                 <EpicDot color={epic.color} />
@@ -229,6 +250,16 @@ export function TaskItem({
               <span className={`task-due${due.overdue ? ' is-overdue' : ''}`}>
                 {task.repeat && <RepeatIcon label="Repeats" />}
                 {due.short}
+              </span>
+            )}
+            {onArrange && !task.completed && (
+              <span
+                className="row-grip"
+                role="img"
+                aria-label="Drag to reorder"
+                onPointerDown={onArrange}
+              >
+                <GripIcon />
               </span>
             )}
           </div>
@@ -282,7 +313,11 @@ export function TaskList({
         </h2>
       )}
       {group.section && addTask && (
-        <SectionHeader section={group.section} addTask={addTask} />
+        <SectionHeader
+          section={group.section}
+          siblings={item.library.sectionsOf(group.section.list)}
+          addTask={addTask}
+        />
       )}
       <ul
         className="task-list"

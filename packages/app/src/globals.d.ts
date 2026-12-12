@@ -6,6 +6,9 @@ declare global {
     sunto?: NativeStorage & {
       platform: 'macos';
       showEmojiPanel: () => Promise<void>;
+      // Calls `listener` with each command chosen from the menus, until the
+      // returned function is called.
+      onCommand: (listener: (command: string) => void) => () => void;
     };
   }
 }

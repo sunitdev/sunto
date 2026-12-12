@@ -2,6 +2,7 @@
 // pure so the app and the MCP server share them.
 import type { Fields, State } from './model';
 import { nextDate, parseRepeat } from './dates';
+import { resetChecklist } from './checklist';
 
 export type Changes = [string, Partial<Fields>][];
 
@@ -99,6 +100,7 @@ export function completion(
         ...newTask(task.list, task.section, task.epic),
         title: task.title,
         notes: task.notes,
+        ...(task.checklist && { checklist: resetChecklist(task.checklist) }),
         date: nextDate(task.date, rule),
         repeat: task.repeat,
         created: task.created,
@@ -194,4 +196,37 @@ export function reordering(
   const final = [...rest.slice(0, index), ...moving, ...rest.slice(index)];
   const top = Math.max(...final.map(rank)) + step;
   return final.map((t, i) => [t.id, { order: top - step * (i + 1) }]);
+}
+// Where an area, section or epic sits among the others of its kind: lower
+// comes first, and one never moved by hand sits where its creation puts it,
+// oldest first.
+export const position = (t: Fields) => t.order || t.created;
+// Places the records `ids` together just before `before` among `shown`, in
+// display order by position, or at its end without `before`, as
+// `reordering` does for to-dos.
+export function arranging(
+  shown: (Fields & { id: string })[],
+  ids: string[],
+  before: string | null,
+): Changes {
+  const moving = ids.flatMap((id) => shown.find((t) => t.id === id) ?? []);
+  const rest = shown.filter((t) => !ids.includes(t.id));
+  if (!moving.length || !rest.length) return [];
+  const at =
+    before === null ? rest.length : rest.findIndex((t) => t.id === before);
+  const index = at < 0 ? rest.length : at;
+  const above = rest[index - 1];
+  const below = rest[index];
+  const n = moving.length;
+  // Positions stay above 0, which means none.
+  const lo = above
+    ? position(above)
+    : Math.max(position(below) - (n + 1) * step, position(below) / 2);
+  const hi = below ? position(below) : lo + (n + 1) * step;
+  const gap = (hi - lo) / (n + 1);
+  if (gap > 0.001)
+    return moving.map((t, i) => [t.id, { order: lo + gap * (i + 1) }]);
+  const final = [...rest.slice(0, index), ...moving, ...rest.slice(index)];
+  const start = Math.max(Math.min(...final.map(position)), step);
+  return final.map((t, i) => [t.id, { order: start + step * i }]);
 }

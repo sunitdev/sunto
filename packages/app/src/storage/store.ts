@@ -9,6 +9,7 @@ import {
 import { native, request } from './driver';
 import * as widget from './widget';
 import {
+  arranging,
   completion,
   epicDeletion,
   listDeletion,
@@ -26,11 +27,31 @@ let ready = false;
 let error = '';
 let syncStatus = native ? 'Choose a sync folder' : 'Stored in this browser';
 let folder = '';
+// When the sync folder was last checked without a problem (ms, 0 for never),
+// and whether the last check failed.
+let syncedAt = 0;
+let syncFailed = false;
 let queue = Promise.resolve();
 const listeners = new Set<() => void>();
-let snapshot = { state, ready, error, syncStatus, folder };
+let snapshot = {
+  state,
+  ready,
+  error,
+  syncStatus,
+  folder,
+  syncedAt,
+  syncFailed,
+};
 function emit() {
-  snapshot = { state, ready, error, syncStatus, folder };
+  snapshot = {
+    state,
+    ready,
+    error,
+    syncStatus,
+    folder,
+    syncedAt,
+    syncFailed,
+  };
   listeners.forEach((f) => f());
 }
 function run<T>(work: () => Promise<T>) {
@@ -109,8 +130,9 @@ type Entry = {
 let past: Entry[] = [];
 let future: Entry[] = [];
 let entries = 0;
-const textKeys = new Set(['title', 'notes']);
-// Whether `changes` only change the title or notes of the record `id`.
+const textKeys = new Set(['title', 'notes', 'checklist']);
+// Whether `changes` only change the title, notes or checklist of the record
+// `id`.
 const textOnly = (changes: Changes, id: string) =>
   changes.every(
     ([changed, patch]) =>
@@ -258,6 +280,28 @@ export const reorder = (
     ]),
     'Reorder',
   );
+// Moves the areas, sections or epics `ids` just before `before` among
+// `shown`, the others of their kind in display order.
+export const arrange = (
+  shown: Parameters<typeof arranging>[0],
+  ids: string[],
+  before: string | null,
+) => updateAll(arranging(shown, ids, before), 'Reorder');
+// Moves the record `id` a place up or down among `siblings`, the records of
+// its kind shown beside it, in display order. Projects place like to-dos;
+// areas, sections and epics by position.
+export function nudge(
+  siblings: (Fields & { id: string })[],
+  id: string,
+  step: -1 | 1,
+) {
+  const at = siblings.findIndex((s) => s.id === id);
+  const to = at + step;
+  if (at < 0 || to < 0 || to >= siblings.length) return;
+  const before = step < 0 ? siblings[to].id : (siblings[to + 1]?.id ?? null);
+  const place = siblings[at].kind === 'project' ? reordering : arranging;
+  return updateAll(place(siblings, [id], before), 'Reorder');
+}
 // Applies the to-dos completed or opened again in the iPhone's widget, each
 // as of when it was ticked, then lets the widget forget them.
 export function applyWidget() {
@@ -393,8 +437,11 @@ export function sync() {
           `${failures.length} sync file(s) could not be imported. ${failures[0]}`,
         );
       syncStatus = `Folder checked ${new Date().toLocaleTimeString()}`;
+      syncedAt = Date.now();
+      syncFailed = false;
     } catch (e) {
       syncStatus = 'Sync pending — retry';
+      syncFailed = true;
       throw e;
     } finally {
       emit();
@@ -418,6 +465,8 @@ export function disconnect() {
   return run(async () => {
     await request('disconnect');
     folder = '';
+    syncedAt = 0;
+    syncFailed = false;
     syncStatus = 'Choose a sync folder';
     emit();
   });

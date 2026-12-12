@@ -26,7 +26,8 @@ export type Bulk = {
 // editing, buttons that move the to-do to another list, and that close the
 // editor and move the to-do to the Trash (or back out of it); on the phone
 // they are labelled, beside a button that closes the editor. With several
-// to-dos picked, their count and what can be done with them all.
+// to-dos picked, their count and what can be done with them all. While
+// reordering on the phone, a button that ends it.
 export function Footer({
   footerRef,
   addButtonRef,
@@ -39,6 +40,7 @@ export function Footer({
   move,
   closeEditor,
   bulk,
+  arranging,
 }: {
   footerRef: RefObject<HTMLElement | null>;
   addButtonRef: RefObject<HTMLButtonElement | null>;
@@ -51,10 +53,19 @@ export function Footer({
   move: (anchor: DOMRect) => void;
   closeEditor: (then?: (id: string) => void) => void;
   bulk?: Bulk;
+  // While reordering on the phone, ends it.
+  arranging?: () => void;
 }) {
   return (
     <footer className="inbox-footer" ref={footerRef}>
-      {bulk && !editing && phone ? (
+      {arranging ? (
+        <div className="bulk-actions">
+          <span className="bulk-count">Drag the grips to reorder</span>
+          <button className="bar-done" onClick={arranging}>
+            Done
+          </button>
+        </div>
+      ) : bulk && !editing && phone ? (
         <div className="bulk-actions">
           <span className="bulk-count">{bulk.count} selected</span>
           {bulk.inTrash ? (

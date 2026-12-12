@@ -4,7 +4,14 @@ import { confirmAction } from '../feedback';
 import type { Task } from '../storage/model';
 import { maxLength } from '../storage/model';
 import type { Library } from '../storage/selectors';
-import { taskDropTarget } from '../drag';
+import {
+  beforeOf,
+  bothTargets,
+  epicType,
+  placeTarget,
+  startPlaceDrag,
+  taskDropTarget,
+} from '../drag';
 import { useDraft } from '../hooks/useDraft';
 import { longPress } from '../longPress';
 import { usePhone } from '../hooks/usePhone';
@@ -16,9 +23,10 @@ const colorNames = ['Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink'];
 
 // A project's epics as chips that filter its to-dos to one epic, each with
 // its count of completed to-dos. Double-click renames an epic, right-click
-// sets its colour or deletes it, and dropping a to-do on one assigns it. On
-// the phone, holding a finger on an epic, or a button beside the chosen one,
-// opens the same menu.
+// sets its colour, moves it or deletes it, and dropping a to-do on one
+// assigns it. On desktop an epic is dragged onto another to take its place.
+// On the phone, holding a finger on an epic, or a button beside the chosen
+// one, opens the same menu.
 export function EpicBar({
   project,
   library,
@@ -39,6 +47,7 @@ export function EpicBar({
   const closeMenu = useCallback(() => setMenu(null), []);
   const epics = library.epicsOf(project.id);
   const menuEpic = menu && epics.find((e) => e.id === menu.id);
+  const menuAt = menuEpic ? epics.indexOf(menuEpic) : -1;
   function remove(epic: Task) {
     const count = library.todos.filter(
       (t) => t.list === project.id && t.epic === epic.id && !t.trashed,
@@ -89,15 +98,29 @@ export function EpicBar({
                 setMenu({ id: epic.id, x: e.clientX, y: e.clientY });
               }}
               {...longPress((x, y) => setMenu({ id: epic.id, x, y }))}
-              {...taskDropTarget(
-                (hover) =>
-                  setOver((current) =>
-                    hover ? epic.id : current === epic.id ? null : current,
-                  ),
-                (id) => {
-                  if (store.getSnapshot().state.tasks[id]?.list === project.id)
-                    void store.update(id, { epic: epic.id });
-                },
+              draggable={!phone && epics.length > 1}
+              onDragStart={(e) => startPlaceDrag(e, epicType, epic.id)}
+              {...bothTargets(
+                taskDropTarget(
+                  (hover) =>
+                    setOver((current) =>
+                      hover ? epic.id : current === epic.id ? null : current,
+                    ),
+                  (id) => {
+                    if (
+                      store.getSnapshot().state.tasks[id]?.list === project.id
+                    )
+                      void store.update(id, { epic: epic.id });
+                  },
+                ),
+                placeTarget(epicType, true, (id, after) => {
+                  if (id !== epic.id && epics.some((x) => x.id === id))
+                    void store.arrange(
+                      epics,
+                      [id],
+                      beforeOf(epics, id, epic.id, after),
+                    );
+                }),
               )}
             >
               <EpicDot color={epic.color} />
@@ -145,6 +168,23 @@ export function EpicBar({
               action: () => void store.update(menuEpic.id, { color }),
             })),
             'divider',
+            ...(menuAt > 0
+              ? [
+                  {
+                    label: 'Move Left',
+                    action: () => void store.nudge(epics, menuEpic.id, -1),
+                  },
+                ]
+              : []),
+            ...(menuAt < epics.length - 1
+              ? [
+                  {
+                    label: 'Move Right',
+                    action: () => void store.nudge(epics, menuEpic.id, 1),
+                  },
+                ]
+              : []),
+            ...(epics.length > 1 ? ['divider' as const] : []),
             {
               label: 'Delete Epic…',
               danger: true,

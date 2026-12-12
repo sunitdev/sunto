@@ -2,7 +2,9 @@ import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import * as store from '../storage/store';
 import type { Task } from '../storage/model';
 import type { Day, Library } from '../storage/selectors';
-import { taskDropTarget } from '../drag';
+import { beforeOf, taskDropTarget } from '../drag';
+import { maxLength } from '../storage/model';
+import { useDraft } from '../hooks/useDraft';
 import { longPress } from '../longPress';
 import { useCollapsedAreas } from '../hooks/useCollapsedAreas';
 import { titles, untitled, type StaticView, type View } from '../views';
@@ -18,9 +20,17 @@ export function Sidebar({
   show,
   openMenu,
   addList,
+  renaming,
+  doneRenaming,
+  syncFailed,
 }: {
   library: Library;
   ready: boolean;
+  // The list being renamed in place, and what ends that.
+  renaming: string | null;
+  doneRenaming: () => void;
+  // Whether the last sync failed, which Settings explains.
+  syncFailed: boolean;
   day: Day;
   today: string;
   view: View;
@@ -38,9 +48,11 @@ export function Sidebar({
     progress,
     inboxCount,
   } = library;
-  // The project being dragged, and the area it would join ('' for none).
+  // The project or area being dragged, the area a project would join ('' for
+  // none), and the list it would go before or after.
   const [drag, setDrag] = useState<string | null>(null);
   const [drop, setDrop] = useState<string | null>(null);
+  const [slot, setSlot] = useState<{ id: string; after: boolean } | null>(null);
   // The list ('' for the Inbox) that a dragged to-do would move to.
   const [taskDrop, setTaskDrop] = useState<string | null>(null);
   const [collapsed, toggleArea] = useCollapsedAreas();
@@ -96,13 +108,50 @@ export function Sidebar({
   };
   const looseProjects = projects.filter((p) => !areaOf(p));
   const dragging = drag ? lists[drag] : undefined;
+  const draggingProject = dragging?.kind === 'project' ? dragging : undefined;
+  const draggingArea = dragging?.kind === 'area' ? dragging : undefined;
+  // Whether the pointer is in the lower half of the element under it.
+  const lower = (e: DragEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return e.clientY > r.top + r.height / 2;
+  };
+  function endDrag() {
+    setDrag(null);
+    setDrop(null);
+    setSlot(null);
+  }
+  // A project dropped on another takes its place, in that one's area.
+  function placeProject(target: Task, after: boolean) {
+    if (!draggingProject || draggingProject.id === target.id) return;
+    const area = areaOf(target);
+    const siblings = projects.filter((p) => areaOf(p) === area);
+    void store.reorder(
+      siblings.includes(draggingProject)
+        ? siblings
+        : [...siblings, draggingProject],
+      [draggingProject.id],
+      beforeOf(siblings, draggingProject.id, target.id, after),
+      areaOf(draggingProject) === area ? {} : { list: area },
+    );
+  }
+  function placeArea(target: Task, after: boolean) {
+    if (!draggingArea || draggingArea.id === target.id) return;
+    void store.arrange(
+      areas,
+      [draggingArea.id],
+      beforeOf(areas, draggingArea.id, target.id, after),
+    );
+  }
+  const slotClass = (id: string) =>
+    slot?.id === id ? (slot.after ? ' drop-after' : ' drop-before') : '';
   function dropZone(area: string) {
     return {
       onDragOver: (e: DragEvent) => {
-        if (!drag) return;
+        if (!draggingProject) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         setDrop(area);
+        setSlot(null);
       },
       onDragLeave: (e: DragEvent) => {
         if (
@@ -114,31 +163,78 @@ export function Sidebar({
       },
       onDrop: (e: DragEvent) => {
         e.preventDefault();
-        if (dragging && areaOf(dragging) !== area)
-          void store.update(dragging.id, { list: area });
-        setDrag(null);
-        setDrop(null);
+        if (draggingProject && areaOf(draggingProject) !== area)
+          void store.update(draggingProject.id, { list: area });
+        endDrag();
+      },
+    };
+  }
+  // An area's group takes a dragged area before or after it.
+  function areaZone(area: Task) {
+    return {
+      onDragOver: (e: DragEvent) => {
+        if (!draggingArea) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setSlot(
+          draggingArea.id === area.id ? null : { id: area.id, after: lower(e) },
+        );
+      },
+      onDrop: (e: DragEvent) => {
+        if (!draggingArea) return;
+        e.preventDefault();
+        placeArea(area, lower(e));
+        endDrag();
       },
     };
   }
   function listButton(list: Task) {
     const project = list.kind === 'project';
+    if (renaming === list.id)
+      return (
+        <ListName
+          key={list.id}
+          list={list}
+          progress={progress(list.id)}
+          done={doneRenaming}
+        />
+      );
+    const tasks = taskTarget(list.id);
     return (
       <button
         key={list.id}
-        className={`sidebar-item${taskDrop === list.id ? ' is-drop' : ''}`}
+        className={`sidebar-item${taskDrop === list.id ? ' is-drop' : ''}${project ? slotClass(list.id) : ''}`}
         aria-current={view === list.id ? 'page' : undefined}
-        {...taskTarget(list.id)}
-        draggable={project}
+        {...tasks}
+        // A project dragged over another goes before or after it.
+        onDragOver={(e) => {
+          tasks.onDragOver(e);
+          if (!project || !draggingProject) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'move';
+          setDrop(null);
+          setSlot(
+            draggingProject.id === list.id
+              ? null
+              : { id: list.id, after: lower(e) },
+          );
+        }}
+        onDrop={(e) => {
+          tasks.onDrop(e);
+          if (!project || !draggingProject) return;
+          e.preventDefault();
+          e.stopPropagation();
+          placeProject(list, lower(e));
+          endDrag();
+        }}
+        draggable
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', list.title || untitled(list));
           setDrag(list.id);
         }}
-        onDragEnd={() => {
-          setDrag(null);
-          setDrop(null);
-        }}
+        onDragEnd={endDrag}
         onContextMenu={(e) => {
           e.preventDefault();
           openMenu({ id: list.id, x: e.clientX, y: e.clientY });
@@ -170,7 +266,8 @@ export function Sidebar({
           </button>
         ))}
         {/* Dropping a project here takes it out of its area. */}
-        {(looseProjects.length > 0 || (dragging && areaOf(dragging))) && (
+        {(looseProjects.length > 0 ||
+          (draggingProject && areaOf(draggingProject))) && (
           <div
             className={`sidebar-group sidebar-loose${drop === '' ? ' is-drop' : ''}`}
             {...dropZone('')}
@@ -184,8 +281,16 @@ export function Sidebar({
           return (
             <div
               key={area.id}
-              className={`sidebar-group sidebar-area${drop === area.id ? ' is-drop' : ''}`}
-              {...dropZone(area.id)}
+              className={`sidebar-group sidebar-area${drop === area.id ? ' is-drop' : ''}${slotClass(area.id)}`}
+              onDragOver={(e) => {
+                dropZone(area.id).onDragOver(e);
+                areaZone(area).onDragOver(e);
+              }}
+              onDragLeave={dropZone(area.id).onDragLeave}
+              onDrop={(e) => {
+                if (draggingArea) areaZone(area).onDrop(e);
+                else dropZone(area.id).onDrop(e);
+              }}
             >
               <div className="sidebar-area-row">
                 <button
@@ -234,9 +339,11 @@ export function Sidebar({
           <SearchIcon />
         </button>
         <button
-          className="settings-open"
-          aria-label="Settings"
-          data-hint="Settings"
+          className={`settings-open${syncFailed ? ' has-alert' : ''}`}
+          aria-label={
+            syncFailed ? 'Settings. Sync needs attention' : 'Settings'
+          }
+          data-hint={syncFailed ? 'Sync Needs Attention' : 'Settings (⌘,)'}
           aria-current={view === 'settings' ? 'page' : undefined}
           onClick={() => show('settings')}
         >
@@ -244,5 +351,46 @@ export function Sidebar({
         </button>
       </div>
     </aside>
+  );
+}
+// A list's name edited in place; Enter, Escape or leaving the field
+// finishes.
+function ListName({
+  list,
+  progress,
+  done,
+}: {
+  list: Task;
+  progress: number;
+  done: () => void;
+}) {
+  const { draft, change, flush } = useDraft(list);
+  return (
+    <div className="sidebar-item is-renaming">
+      <ListIcon list={list} progress={progress} />
+      <input
+        className="sidebar-rename"
+        autoFocus
+        maxLength={maxLength.title}
+        aria-label={list.kind === 'area' ? 'Area name' : 'Project name'}
+        placeholder={untitled(list)}
+        value={draft.title}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => change('title', e.target.value)}
+        onKeyDown={(e) => {
+          if (
+            !e.nativeEvent.isComposing &&
+            (e.key === 'Enter' || e.key === 'Escape')
+          ) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={() => {
+          flush();
+          done();
+        }}
+      />
+    </div>
   );
 }

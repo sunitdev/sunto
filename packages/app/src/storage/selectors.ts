@@ -1,26 +1,29 @@
 // Pure queries over the stored state that decide what each view shows.
 import type { View } from '../views';
 import type { State, Task } from './model';
-import { rank } from './ops';
+import { position, rank } from './ops';
+import { checklistText } from './checklist';
 
 export const completedTime = (t: Task) => t.completedAt || t.created;
 
-const oldestFirst = (a: Task, b: Task) =>
-  a.created - b.created || a.id.localeCompare(b.id);
+// Areas, sections and epics by their position, oldest first unless moved.
+const byPosition = (a: Task, b: Task) =>
+  position(a) - position(b) || a.id.localeCompare(b.id);
 
 // The live areas, projects, sections, epics and to-dos, and how they belong
 // to each other.
 export function organize(state: State) {
   const live = Object.values(state.tasks).filter((t) => !t.deleted);
-  const areas = live.filter((t) => t.kind === 'area').sort(oldestFirst);
+  const areas = live.filter((t) => t.kind === 'area').sort(byPosition);
+  // Projects newest first, unless moved by hand.
   const projects = live
     .filter((t) => t.kind === 'project')
-    .sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
+    .sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id));
   const lists = Object.fromEntries(
     [...areas, ...projects].map((l) => [l.id, l]),
   );
   const todos = live.filter((t) => t.kind === 'task');
-  const sections = live.filter((t) => t.kind === 'section').sort(oldestFirst);
+  const sections = live.filter((t) => t.kind === 'section').sort(byPosition);
   // Records grouped by their list, so each lookup is direct.
   const byList = (records: Task[]) => {
     const map = new Map<string, Task[]>();
@@ -33,12 +36,12 @@ export function organize(state: State) {
   };
   const sectionMap = byList(sections);
   const none: Task[] = [];
-  // A project's sections, in the order they were added.
+  // A project's sections, in the order they were added unless moved.
   const sectionsOf = (project: string) => sectionMap.get(project) ?? none;
-  const epics = live.filter((t) => t.kind === 'epic').sort(oldestFirst);
+  const epics = live.filter((t) => t.kind === 'epic').sort(byPosition);
   const epicMap = byList(epics);
   const epicById = new Map(epics.map((e) => [e.id, e]));
-  // A project's epics, in the order they were added.
+  // A project's epics, in the order they were added unless moved.
   const epicsOf = (project: string) => epicMap.get(project) ?? none;
   // A to-do's epic, if it is still one of its project's.
   const epicOf = (t: Task) => {
@@ -112,13 +115,13 @@ export type Day = ReturnType<typeof dayPlan>;
 // Text in lower case without accents, so searches ignore both.
 const fold = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-// Each to-do's folded title and notes. Records are replaced, never changed,
+// Each to-do's folded title, notes and checklist. Records are replaced, never changed,
 // so a record's text is folded once.
 const folded = new WeakMap<Task, string>();
 function textOf(t: Task) {
   let text = folded.get(t);
   if (text === undefined) {
-    text = fold(`${t.title}\n${t.notes}`);
+    text = fold(`${t.title}\n${t.notes}\n${checklistText(t.checklist)}`);
     folded.set(t, text);
   }
   return text;

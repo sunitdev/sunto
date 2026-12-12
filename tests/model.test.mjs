@@ -273,12 +273,32 @@ test('malformed changes and files are rejected without changing state', () => {
     },
     {
       ...valid,
-      tasks: { x: { ...valid.tasks.x, stamps: { bogus: [1, 'b'] } } },
+      tasks: { x: { ...valid.tasks.x, stamps: { bogus: [1] } } },
     },
   ])
     assert.throws(() => mergeSnapshot(s, f));
   assert.equal(mergeSnapshot(s, valid).tasks.x.title, 'X');
   assert.deepEqual(Object.keys(s.tasks), ['task']);
+});
+test('fields from a newer version are ignored, and the rest still sync', () => {
+  const s = mutate(device('a'), 'task', { title: 'Kept' });
+  const newer = JSON.parse(file(mutate(device('b'), 'x', { title: 'X' })));
+  newer.tasks.x.future = 'value';
+  newer.tasks.x.stamps.future = newer.tasks.x.stamps.title;
+  const merged = mergeSnapshot(s, newer);
+  assert.equal(merged.tasks.x.title, 'X');
+  assert.equal(merged.tasks.x.future, undefined);
+  assert.deepEqual(Object.keys(merged.tasks.x.stamps), ['title']);
+});
+test('a checklist is text that syncs like notes', () => {
+  const list = JSON.stringify([{ id: 'a', title: 'Milk', done: false }]);
+  const a = mutate(device('a'), 'task', { title: 'Shop', checklist: list });
+  assert.equal(sync(device('b'), a).tasks.task.checklist, list);
+  assert.equal(
+    mutate(device('a'), 'task', { title: 'X' }).tasks.task.checklist,
+    '',
+  );
+  assert.throws(() => mutate(a, 'task', { checklist: 5 }));
 });
 test('completion and trash fields validate their types and default for older tasks', () => {
   const legacy = mutate(emptyState(), 'task', { title: 'Old', created: 1 });

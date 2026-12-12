@@ -331,3 +331,36 @@ export function SectionIcon() {
     </svg>
   );
 }
+// A checklist: ticked lines.
+export function ChecklistIcon() {
+  return (
+    <svg
+      className="checklist-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6.5l1.6 1.6L8.5 5M4 13.5l1.6 1.6 2.9-3.1M11.5 7h8.5M11.5 14h8.5M4.5 19.5h.01M11.5 19.5h8.5" />
+    </svg>
+  );
+}
+// Grip lines for dragging something into place.
+export function GripIcon() {
+  return (
+    <svg
+      className="grip-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M5 8.5h14M5 12h14M5 15.5h14" />
+    </svg>
+  );
+}

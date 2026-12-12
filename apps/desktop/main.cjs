@@ -6,6 +6,7 @@ const {
   nativeTheme,
   net,
   protocol,
+  shell,
 } = require('electron');
 const { existsSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
@@ -107,7 +108,11 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Links in notes open in the browser or mail app, never in the window.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?:\/\/|mailto:)/i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   const updateBackground = () => win.setBackgroundColor(windowBackground());
   nativeTheme.on('updated', updateBackground);
@@ -148,16 +153,108 @@ function createWindow() {
   if (devUrl) void win.loadURL(devUrl);
   else void moveSettings(win).then(() => win.loadURL('app://sunto/index.html'));
 }
+// A menu item that sends `command` to the window, which the app runs as it
+// would from the keyboard. The shortcuts match packages/app/src/commands.ts.
+/**
+ * @param {string} label
+ * @param {string} name
+ * @param {string} [accelerator]
+ */
+const command = (label, name, accelerator) => ({
+  label,
+  accelerator,
+  click: () => {
+    const win =
+      BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+    win?.webContents.send('sunto:command', name);
+  },
+});
+/** @type {Electron.MenuItemConstructorOptions[]} */
+const menu = [
+  {
+    label: 'Sunto',
+    submenu: [
+      { role: 'about' },
+      { type: 'separator' },
+      command('Settings…', 'show-settings', 'CmdOrCtrl+,'),
+      { type: 'separator' },
+      { role: 'services' },
+      { type: 'separator' },
+      { role: 'hide' },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit' },
+    ],
+  },
+  {
+    label: 'File',
+    submenu: [
+      command('New To-Do', 'new-todo', 'CmdOrCtrl+N'),
+      command('New Project', 'new-project', 'Shift+CmdOrCtrl+N'),
+      command('New Area', 'new-area'),
+      { type: 'separator' },
+      { role: 'close' },
+    ],
+  },
+  {
+    label: 'Edit',
+    submenu: [
+      { role: 'undo' },
+      { role: 'redo' },
+      { type: 'separator' },
+      { role: 'cut' },
+      { role: 'copy' },
+      { role: 'paste' },
+      { role: 'pasteAndMatchStyle' },
+      { role: 'delete' },
+      { role: 'selectAll' },
+      { type: 'separator' },
+      command('Find…', 'find', 'CmdOrCtrl+F'),
+      { type: 'separator' },
+      {
+        label: 'Speech',
+        submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }],
+      },
+    ],
+  },
+  {
+    label: 'To-Do',
+    submenu: [
+      command('Complete', 'complete', 'CmdOrCtrl+K'),
+      { type: 'separator' },
+      command('Due Today', 'today', 'CmdOrCtrl+T'),
+      command('Due Tomorrow', 'tomorrow', 'Shift+CmdOrCtrl+T'),
+      command('Set Date…', 'set-date', 'Shift+CmdOrCtrl+D'),
+      { type: 'separator' },
+      command('Move to Another List…', 'move', 'Shift+CmdOrCtrl+M'),
+      command('Add Checklist', 'checklist', 'Shift+CmdOrCtrl+C'),
+      { type: 'separator' },
+      command('Move to Trash', 'trash'),
+    ],
+  },
+  {
+    label: 'Go',
+    submenu: [
+      command('Inbox', 'show-inbox', 'CmdOrCtrl+1'),
+      command('Today', 'show-today', 'CmdOrCtrl+2'),
+      command('Today’s Goal', 'show-goal', 'CmdOrCtrl+3'),
+      command('Logbook', 'show-logbook', 'CmdOrCtrl+4'),
+      command('Trash', 'show-trash', 'CmdOrCtrl+5'),
+      { type: 'separator' },
+      command('Search', 'find'),
+    ],
+  },
+  { role: 'viewMenu' },
+  { role: 'windowMenu' },
+  {
+    role: 'help',
+    submenu: [command('Keyboard Shortcuts', 'shortcuts', 'CmdOrCtrl+/')],
+  },
+];
 app.whenReady().then(() => {
   serveApp();
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      { role: 'appMenu' },
-      { role: 'editMenu' },
-      { role: 'viewMenu' },
-      { role: 'windowMenu' },
-    ]),
-  );
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

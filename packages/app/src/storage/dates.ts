@@ -84,3 +84,46 @@ export function nextDate(day: string, rule: Repeat) {
   t.setDate(Math.min(d.getDate(), lastDay(t.getFullYear(), t.getMonth())));
   return dayKey(t);
 }
+
+// The repeat rules the date popover offers by name.
+export type Preset = Freq | 'weekdays';
+const workdays = [1, 2, 3, 4, 5];
+export const isWorkdays = (r: Repeat) =>
+  r.freq === 'weekly' &&
+  r.interval === 1 &&
+  r.weekdays?.length === 5 &&
+  workdays.every((w) => r.weekdays!.includes(w));
+// The rule a preset makes for a to-do due on `day`.
+export function preset(kind: Preset, day: string): Repeat {
+  const d = parseDay(day);
+  if (kind === 'weekdays')
+    return { freq: 'weekly', interval: 1, weekdays: workdays };
+  if (kind === 'weekly')
+    return { freq: 'weekly', interval: 1, weekdays: [d.getDay()] };
+  if (kind === 'monthly')
+    return { freq: 'monthly', interval: 1, monthDay: d.getDate() };
+  return { freq: kind, interval: 1 };
+}
+// The date and repeat that moving `task` to `day` gives it, where a preset
+// rule follows the date to its new day, as the popover does for one to-do.
+export function following(
+  task: { date: string; repeat: string },
+  day: string,
+): { date: string; repeat?: string } {
+  const rule = parseRepeat(task.repeat);
+  if (!rule || isCustom(rule, task.date || day)) return { date: day };
+  const kind: Preset = isWorkdays(rule) ? 'weekdays' : rule.freq;
+  return { date: day, repeat: formatRepeat(preset(kind, day)) };
+}
+// Whether no preset for `day` makes `rule`.
+export function isCustom(rule: Repeat, day: string) {
+  const d = parseDay(day);
+  const days = rule.weekdays ?? [d.getDay()];
+  return (
+    rule.interval !== 1 ||
+    (rule.freq === 'weekly' &&
+      !isWorkdays(rule) &&
+      !(days.length === 1 && days[0] === d.getDay())) ||
+    (rule.freq === 'monthly' && (rule.monthDay ?? d.getDate()) !== d.getDate())
+  );
+}

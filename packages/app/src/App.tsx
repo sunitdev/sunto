@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import * as store from './storage/store';
 import { native, onOpen } from './storage/driver';
 import {
@@ -18,7 +19,9 @@ import {
 import { haptic } from './platform';
 import { slideScreen } from './navigation';
 import type { Task } from './storage/model';
-import { dayKey } from './storage/dates';
+import { addDays, dayKey, following } from './storage/dates';
+import { rescheduling } from './storage/ops';
+import type { Command } from './commands';
 import {
   completedTime,
   dayPlan,
@@ -29,7 +32,8 @@ import {
   visibleTasks,
 } from './storage/selectors';
 import { useDailyTarget } from './hooks/useDailyTarget';
-import { useCommandKey } from './hooks/useCommandKey';
+import { useArrange } from './hooks/useArrange';
+import { useShortcuts } from './hooks/useShortcuts';
 import { useEditor } from './hooks/useEditor';
 import { useGlide } from './hooks/useGlide';
 import { usePhone } from './hooks/usePhone';
@@ -52,18 +56,22 @@ import { Board } from './components/Board';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ContextMenu } from './components/ContextMenu';
 import { DatePopover } from './components/DatePopover';
+import { EmojiPicker } from './components/EmojiPicker';
 import { EpicBar } from './components/EpicBar';
 import { Footer, type Bulk } from './components/Footer';
 import { GoalCard, Planner, PlanPrompt } from './components/Goal';
 import {
   InboxIcon,
+  ListIcon,
   SearchIcon,
   ToolbarIcon,
   ViewIcon,
 } from './components/icons';
 import { ListHeader } from './components/ListHeader';
+import { ListMenu } from './components/ListMenu';
 import { MovePopover } from './components/MovePopover';
 import { SearchField } from './components/SearchField';
+import { Shortcuts } from './components/Shortcuts';
 import { ShowMore } from './components/ShowMore';
 import { Settings, Welcome } from './components/Settings';
 import { Sidebar } from './components/Sidebar';
@@ -74,10 +82,8 @@ import { Toast } from './components/Toast';
 const page = 150;
 
 export function App() {
-  const { state, ready, error, folder } = useSyncExternalStore(
-    store.subscribe,
-    store.getSnapshot,
-  );
+  const { state, ready, error, folder, syncedAt, syncFailed } =
+    useSyncExternalStore(store.subscribe, store.getSnapshot);
   const phone = usePhone();
   const [selectedView, setSelectedView] = useState<View>('inbox');
   // The phone shows one screen at a time, starting with its lists.
@@ -121,12 +127,27 @@ export function App() {
   const [selected, setAnchor] = useState<string | null>(null);
   const [picks, setPicks] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
+  // On the phone, Reorder in a to-do's menu shows a grip on each to-do that
+  // drags it into place, until Done.
+  const [arranging, setArranging] = useState(false);
   // Selecting one to-do drops any others picked.
   const setSelected = useCallback((id: string | null) => {
     setAnchor(id);
     setPicks([]);
     setSelecting(false);
+    setArranging(false);
   }, []);
+  // The list being renamed in the sidebar, and the list whose icon is being
+  // chosen from its menu there, with where the menu was.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [iconFor, setIconFor] = useState<{
+    id: string;
+    anchor: DOMRect;
+  } | null>(null);
+  const closeIcon = useCallback(() => setIconFor(null), [setIconFor]);
+  const doneRenaming = useCallback(() => setRenaming(null), [setRenaming]);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(
     null,
   );
@@ -369,14 +390,16 @@ export function App() {
     leave(task);
     void store.setTrashed(task.id, false);
   }
-  // Where to-dos can be put in order by hand: on desktop, in lists that
-  // show them by their place rather than by date or search.
-  const reorderable =
-    !phone &&
+  // Where to-dos can be put in order by hand: in lists that show them by
+  // their place rather than by date or search. Desktop drags them; the
+  // phone drags them by their grips while reordering.
+  const orderable =
     view !== 'logbook' &&
     view !== 'trash' &&
     view !== 'search' &&
     !(view === 'goal' && planning);
+  const reorderable = !phone && orderable;
+  const reordering = phone && orderable && arranging && !editing;
   // Moves the to-dos `ids` above `target`, or below it, within its group,
   // and into its section. Groups by list keep their to-dos to that list.
   function reorder(ids: string[], target: Task, below: boolean) {
@@ -440,8 +463,13 @@ export function App() {
     edit: setEditing,
     move: reorderable ? nudge : undefined,
   });
+  const startArrange = useArrange((id, target, below) => {
+    const over = shown.find((t) => t.id === target);
+    if (over) reorder([id], over, below);
+  });
   function openEditor(task: Task) {
     if (choosing) return togglePick(task.id);
+    if (reordering) return;
     if (editing) closeEditor();
     setSelected(task.id);
     setEditing(task.id);
@@ -542,10 +570,29 @@ export function App() {
   }
   useSwipeBack(() => goBack(true), behind, atHome || welcome);
   // Tapping the iPhone's widget opens Today's Goal.
+  // Its New To-Do button adds one to the Inbox, once the to-dos have loaded.
+  const adding = useRef(false);
+  const addToInbox = useEffectEvent(async () => {
+    adding.current = false;
+    if (editing) closeEditor();
+    setSelected(null);
+    setTrail([]);
+    setArrival('push');
+    setSelectedView('inbox');
+    setHome(false);
+    const id = await store.add();
+    if (store.getSnapshot().state.tasks[id]) setEditing(id);
+  });
   const opened = useEffectEvent((next: string) => {
     if (next === 'goal') showView('goal');
+    if (next !== 'new') return;
+    adding.current = true;
+    if (ready && !welcome) void addToInbox();
   });
   useEffect(() => onOpen(opened), []);
+  useEffect(() => {
+    if (adding.current && ready && !welcome) void addToInbox();
+  }, [ready, welcome]);
   async function addTask(section = '', near?: Task) {
     // New to-dos join the open project or area; elsewhere they go to the
     // Inbox. In Today they are due today, and in the goal they also join it.
@@ -584,7 +631,6 @@ export function App() {
         : shown.find((t) => t.id === (editing ?? selected));
     void addTask('', near);
   }
-  useCommandKey('n', addHere, !ready || welcome);
   // Cmd+F searches the Logbook while it is open, and the open to-dos
   // elsewhere.
   function find() {
@@ -593,7 +639,6 @@ export function App() {
     if (editing) closeEditor();
     searchField.current?.select();
   }
-  useCommandKey('f', find, !ready || welcome);
   function addSection() {
     if (editing) closeEditor();
     if (project) void store.addList('section', project.id);
@@ -636,10 +681,10 @@ export function App() {
       );
     if (choosing) setSelected(null);
   }
-  async function addList(kind: 'project' | 'area') {
+  async function addList(kind: 'project' | 'area', area = '') {
     if (editing) closeEditor();
     setSelected(null);
-    const id = await store.addList(kind);
+    const id = await store.addList(kind, area);
     if (store.getSnapshot().state.tasks[id]) showView(id);
   }
   function deleteList(id: string) {
@@ -675,6 +720,97 @@ export function App() {
       run: () => deleteList(id),
     });
   }
+  // The to-dos a command acts on: the one being edited, or else those
+  // picked, or else the selected one.
+  function targets() {
+    if (editing) return [state.tasks[editing]].filter(Boolean);
+    if (bulk.length) return bulk;
+    return shown.filter((t) => t.id === selected);
+  }
+  // Where a command's popover opens: under the editor's button for it, or
+  // else beside the first of the to-dos.
+  function anchorFor(tasks: Task[], button: string) {
+    const el =
+      (editing && document.querySelector(`.task-editor .${button}`)) ||
+      document.querySelector(`[data-task="${tasks[0].id}"] .task-row`);
+    return (
+      el?.getBoundingClientRect() ??
+      new DOMRect(innerWidth / 2, innerHeight / 3, 0, 0)
+    );
+  }
+  // Dates the to-dos `day`, which `label` names, offering to undo it.
+  function dateAll(tasks: Task[], day: string, label: string) {
+    if (!editing && view === 'today' && day > today) leaveAll(tasks);
+    void store
+      .updateAll(
+        tasks.map((t) => [t.id, rescheduling(t, following(t, day))]),
+        'Set Date',
+      )
+      .then((edit) =>
+        showToast(
+          `${tasks.length === 1 ? `“${tasks[0].title || 'New To-Do'}” is` : `${todoCount(tasks.length)} are`} due ${label}`,
+          edit === undefined ? undefined : () => void store.undo(edit),
+        ),
+      );
+  }
+  const shows: Partial<Record<Command, View>> = {
+    'show-inbox': 'inbox',
+    'show-today': 'today',
+    'show-goal': 'goal',
+    'show-logbook': 'logbook',
+    'show-trash': 'trash',
+    'show-settings': 'settings',
+  };
+  // Runs a command from the Mac app's menus or a keyboard shortcut.
+  function runCommand(command: Command) {
+    if (!ready || welcome || getConfirmation()) return;
+    if (command === 'shortcuts') return setShortcutsOpen(!shortcutsOpen);
+    setShortcutsOpen(false);
+    setMenu(null);
+    const shown = shows[command];
+    if (shown) return showView(shown);
+    if (command === 'new-todo') return addHere();
+    if (command === 'new-project') return void addList('project');
+    if (command === 'new-area') return void addList('area');
+    if (command === 'find') return find();
+    // The rest act on to-dos. The Logbook's can only be completed again,
+    // and the Trash's put back.
+    const tasks = targets();
+    if (!tasks.length || view === 'trash') return;
+    if (command === 'complete') {
+      if (editing) closeEditor();
+      const reopen = tasks.every((t) => t.completed);
+      for (const t of tasks) if (t.completed === reopen) toggle(t);
+      return;
+    }
+    if (view === 'logbook') return;
+    if (command === 'today') return dateAll(tasks, today, 'today');
+    if (command === 'tomorrow')
+      return dateAll(tasks, addDays(today, 1), 'tomorrow');
+    if (command === 'set-date') return setDating(anchorFor(tasks, 'date-pill'));
+    if (command === 'move') return setMoving(anchorFor(tasks, 'move-pill'));
+    if (command === 'trash') {
+      if (editing) return closeEditor(trashTodo);
+      return tasks.length > 1 ? removeAll(tasks) : remove(tasks[0]);
+    }
+    if (command === 'checklist' && tasks.length === 1) {
+      // The editor opens first, then adds a checklist or goes to its end.
+      if (!editing) flushSync(() => openEditor(tasks[0]));
+      const pill = document.querySelector<HTMLButtonElement>(
+        '.task-editor .checklist-pill',
+      );
+      if (pill) pill.click();
+      else
+        [
+          ...document.querySelectorAll<HTMLInputElement>(
+            '.task-editor .checklist-title',
+          ),
+        ]
+          .at(-1)
+          ?.focus();
+    }
+  }
+  useShortcuts(runCommand);
   const menuTask = menu && tasks.find((t) => t.id === menu.id);
   const menuSections = menuTask ? sectionsOf(menuTask.list) : [];
   // The pickers act on the edited to-do, or else the picked ones, or else
@@ -730,10 +866,23 @@ export function App() {
     phone && menuTask
       ? [
           { label: 'Select', action: () => startSelecting(menuTask) },
+          ...(orderable && shown.length > 1
+            ? [
+                {
+                  label: 'Reorder',
+                  action: () => {
+                    if (editing) closeEditor();
+                    setSelected(null);
+                    setArranging(true);
+                  },
+                },
+              ]
+            : []),
           'divider' as const,
         ]
       : [];
   const menuList = menu && lists[menu.id];
+  const iconList = iconFor && lists[iconFor.id];
   const areaProjects =
     openList?.kind === 'area'
       ? projects.filter((p) => areaOf(p) === openList.id)
@@ -763,7 +912,13 @@ export function App() {
     onMove: (_task: Task, anchor: DOMRect) => setMoving(anchor),
     onDate: (_task: Task, anchor: DOMRect) => setDating(anchor),
     onEpic: (_task: Task, anchor: DOMRect) => setPicking(anchor),
-    swipeable: phone && !choosing && view !== 'logbook' && view !== 'trash',
+    swipeable:
+      phone &&
+      !choosing &&
+      !reordering &&
+      view !== 'logbook' &&
+      view !== 'trash',
+    onArrange: reordering ? startArrange : undefined,
     onQuickDate: (task: Task, anchor: DOMRect) => {
       if (editing) closeEditor();
       setSelected(task.id);
@@ -774,7 +929,7 @@ export function App() {
   };
   return (
     <div
-      className={`inbox-app${editing ? ' is-editing' : ''}${atHome ? ' is-home' : ''}${arrival === 'pop' ? ' is-returning' : arrival === 'swipe' ? ' is-swiped' : ''}${planning ? ' is-planning' : ''}${choosing ? ' is-selecting' : ''}`}
+      className={`inbox-app${editing ? ' is-editing' : ''}${atHome ? ' is-home' : ''}${arrival === 'pop' ? ' is-returning' : arrival === 'swipe' ? ' is-swiped' : ''}${planning ? ' is-planning' : ''}${choosing ? ' is-selecting' : ''}${reordering ? ' is-arranging' : ''}`}
     >
       <Sidebar
         library={library}
@@ -785,6 +940,9 @@ export function App() {
         show={showView}
         openMenu={setMenu}
         addList={(kind) => void addList(kind)}
+        renaming={renaming}
+        doneRenaming={doneRenaming}
+        syncFailed={!!folder && syncFailed}
       />
       <main
         ref={mainRef}
@@ -848,7 +1006,13 @@ export function App() {
         {/* Keyed by view, so each view starts at the top and fades in. */}
         <div key={`scroll-${view}`} ref={scroll} className="task-scroll">
           {view === 'settings' && (
-            <Settings folder={folder} target={target} setTarget={setTarget} />
+            <Settings
+              folder={folder}
+              syncedAt={syncedAt}
+              syncFailed={syncFailed}
+              target={target}
+              setTarget={setTarget}
+            />
           )}
           {areaProjects.length > 0 && (
             <AreaProjects
@@ -916,6 +1080,31 @@ export function App() {
               more={() => setLogbookPage({ query, count: logbookCount + page })}
             />
           )}
+          {openList &&
+            ready &&
+            tasks.length === 0 &&
+            groups.length === 0 &&
+            areaProjects.length === 0 &&
+            !project?.kanban && (
+              <div className="empty-state list-empty">
+                <ListIcon list={openList} progress={progress(openList.id)} />
+                <span>
+                  {epic
+                    ? 'No open to-dos in this epic'
+                    : progress(openList.id) > 0
+                      ? 'All done here'
+                      : `This ${project ? 'project' : 'area'} is empty`}
+                </span>
+                <span className="empty-hint">
+                  {phone
+                    ? 'Tap + to add a to-do'
+                    : 'Press ⌘N or + to add a to-do'}
+                  {openList.title && !/\s/.test(openList.title)
+                    ? `, or type “#${openList.title}” in any new one.`
+                    : '.'}
+                </span>
+              </div>
+            )}
           {tasks.length === 0 &&
             !openList &&
             view !== 'goal' &&
@@ -952,6 +1141,7 @@ export function App() {
           move={setMoving}
           closeEditor={closeEditor}
           bulk={bulkActions}
+          arranging={reordering ? () => setArranging(false) : undefined}
         />
       </main>
       {moving && movingTasks.length > 0 && (
@@ -1148,19 +1338,29 @@ export function App() {
         />
       )}
       {menuList && (
-        <ContextMenu
+        <ListMenu
+          list={menuList}
+          library={library}
           x={menu.x}
           y={menu.y}
           close={closeMenu}
-          items={[
-            {
-              label: `Delete ${menuList.kind === 'area' ? 'Area' : 'Project'}…`,
-              danger: true,
-              action: () => askDeleteList(menuList.id),
-            },
-          ]}
+          rename={() => setRenaming(menuList.id)}
+          chooseIcon={(anchor) => setIconFor({ id: menuList.id, anchor })}
+          addProject={() => void addList('project', menuList.id)}
+          remove={() => askDeleteList(menuList.id)}
         />
       )}
+      {iconList && (
+        <EmojiPicker
+          anchor={iconFor.anchor}
+          current={iconList.icon}
+          choose={(icon) =>
+            icon !== iconList.icon && void store.update(iconList.id, { icon })
+          }
+          close={closeIcon}
+        />
+      )}
+      {shortcutsOpen && <Shortcuts close={closeShortcuts} />}
       <ConfirmDialog />
       {welcome && <Welcome />}
     </div>

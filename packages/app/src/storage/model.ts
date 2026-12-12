@@ -8,6 +8,9 @@
 // its repeat rule as JSON ('' for none), and `planned` the day it was picked
 // for that day's goal. `order` places a to-do among its list's when it was
 // moved by hand (0 for where its creation puts it); higher comes first.
+// A project's `order` places it the same way among the projects beside it,
+// and an area's, section's or epic's among its own kind, where lower comes
+// first. A to-do's `checklist` is its checklist as JSON ('' for none).
 export type Kind = 'task' | 'project' | 'area' | 'section' | 'epic';
 export type Fields = {
   kind: Kind;
@@ -23,6 +26,7 @@ export type Fields = {
   planned: string;
   title: string;
   notes: string;
+  checklist: string;
   completed: boolean;
   completedAt: number;
   trashed: boolean;
@@ -79,6 +83,7 @@ const keys = [
   'planned',
   'title',
   'notes',
+  'checklist',
   'completed',
   'completedAt',
   'trashed',
@@ -101,6 +106,7 @@ const strings = [
   'planned',
   'title',
   'notes',
+  'checklist',
 ];
 const kinds = ['task', 'project', 'area', 'section', 'epic'];
 // The longest text each field can hold, so a corrupt or hostile sync file
@@ -108,6 +114,7 @@ const kinds = ['task', 'project', 'area', 'section', 'epic'];
 export const maxLength: Record<string, number> = {
   title: 10_000,
   notes: 200_000,
+  checklist: 200_000,
   deletedFrom: 10_000,
 };
 const otherLength = 1_000;
@@ -182,11 +189,12 @@ export function validateSnapshot(value: unknown): Snapshot {
   for (const [id, t] of Object.entries(s.tasks)) {
     if (!isId(id) || !t || t.id !== id || !t.stamps)
       throw Error('Invalid task');
-    const stamps = Object.entries(t.stamps);
+    // Fields a newer version added are left out, so devices still on an
+    // older one keep syncing the rest.
+    const stamps = Object.entries(t.stamps).filter(([k]) => keys.includes(k));
     if (
-      !stamps.every(
-        ([k, v]) =>
-          keys.includes(k) &&
+      !Object.values(t.stamps).every(
+        (v) =>
           Array.isArray(v) &&
           v.length === 2 &&
           isRevision(v[0]) &&
@@ -229,6 +237,7 @@ const blank = (id: string): Task => ({
   planned: '',
   title: '',
   notes: '',
+  checklist: '',
   completed: false,
   completedAt: 0,
   trashed: false,

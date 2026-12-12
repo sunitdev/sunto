@@ -30,6 +30,10 @@ import {
   type Library,
 } from '../../../packages/app/src/storage/selectors';
 import { untitled } from '../../../packages/app/src/views';
+import {
+  formatChecklist,
+  parseChecklist,
+} from '../../../packages/app/src/storage/checklist';
 
 const live = (state: State, id: string) =>
   state.tasks[id] && !state.tasks[id].deleted ? state.tasks[id] : undefined;
@@ -64,6 +68,13 @@ export function describe(lib: Library, t: Task) {
     id: t.id,
     title: t.title,
     ...(t.notes && { notes: t.notes }),
+    ...(t.checklist &&
+      parseChecklist(t.checklist).length && {
+        checklist: parseChecklist(t.checklist).map((i) => ({
+          title: i.title,
+          done: i.done,
+        })),
+      }),
     list: where ? name(where) : 'Inbox',
     ...(where && { listId: where.id }),
     ...(section && { section: name(section), sectionId: section.id }),
@@ -153,7 +164,9 @@ export function search(state: State, query: string, includeDone: boolean) {
   const lib = organize(state);
   const q = query.toLowerCase();
   const hit = (t: Task) =>
-    t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q);
+    t.title.toLowerCase().includes(q) ||
+    t.notes.toLowerCase().includes(q) ||
+    parseChecklist(t.checklist).some((i) => i.title.toLowerCase().includes(q));
   return {
     lists: [...lib.areas, ...lib.projects]
       .filter(hit)
@@ -189,6 +202,7 @@ export function get(state: State, id: string) {
 export type TodoInput = {
   title?: string;
   notes?: string;
+  checklist?: { title: string; done?: boolean }[];
   list?: string;
   section?: string;
   epic?: string;
@@ -205,6 +219,14 @@ function todoFields(state: State, listId: string, input: TodoInput) {
     fields.title = input.title;
   }
   if (input.notes !== undefined) fields.notes = input.notes;
+  if (input.checklist !== undefined)
+    fields.checklist = formatChecklist(
+      input.checklist.map((item) => ({
+        id: crypto.randomUUID(),
+        title: item.title,
+        done: item.done ?? false,
+      })),
+    );
   if (input.section) {
     if (list(state, input.section, ['section']).list !== listId)
       throw Error(`Section ${input.section} is not in the to-do's project`);

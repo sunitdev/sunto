@@ -24,11 +24,19 @@ const datesURL = compile(
     'utf8',
   ),
 );
+const checklistURL = compile(
+  readFileSync(
+    new URL('../packages/app/src/storage/checklist.ts', import.meta.url),
+    'utf8',
+  ),
+);
 const opsURL = compile(
   readFileSync(
     new URL('../packages/app/src/storage/ops.ts', import.meta.url),
     'utf8',
-  ).replace(/(['"])\.\/dates\1/, JSON.stringify(datesURL)),
+  )
+    .replace(/(['"])\.\/dates\1/, JSON.stringify(datesURL))
+    .replace(/(['"])\.\/checklist\1/, JSON.stringify(checklistURL)),
 );
 // The iPhone widget's copy of the goal, which the store keeps up to date.
 const widgetURL = compile(
@@ -590,4 +598,66 @@ test('reordering places to-dos between their neighbours, numbering the group aga
   assert.equal(renumbered.length, 3);
   const order = Object.fromEntries(renumbered.map(([id, p]) => [id, p.order]));
   assert.ok(order.a > order.c && order.c > order.b);
+});
+test('arranging places areas, sections and epics by position, oldest first, renumbering when too close', async () => {
+  const { arranging, position } = await import(opsURL);
+  const at = (id, created, order = 0) => ({ id, created, order });
+  const shown = [at('a', 1000), at('b', 2000), at('c', 3000)];
+  const sort = (list, changes) =>
+    list
+      .map((t) => {
+        const c = changes.find(([id]) => id === t.id);
+        return c ? { ...t, ...c[1] } : t;
+      })
+      .sort((x, y) => position(x) - position(y))
+      .map((t) => t.id)
+      .join('');
+  assert.equal(sort(shown, arranging(shown, ['c'], 'a')), 'cab');
+  assert.equal(sort(shown, arranging(shown, ['a'], null)), 'bca');
+  assert.equal(sort(shown, arranging(shown, ['a'], 'c')), 'bac');
+  assert.equal(sort(shown, arranging(shown, ['c', 'b'], 'a')), 'cba');
+  assert.deepEqual(arranging([at('a', 1)], ['a'], null), []);
+  const tight = [
+    at('a', 1, 5000.0001),
+    at('b', 2, 5000.0002),
+    at('c', 3, 5000.0003),
+  ];
+  const renumbered = arranging(tight, ['c'], 'b');
+  assert.equal(renumbered.length, 3);
+  assert.equal(sort(tight, renumbered), 'acb');
+  for (const [, p] of renumbered) assert.ok(p.order > 0);
+});
+test('a repeating to-do’s next occurrence keeps its checklist, unticked', async () => {
+  const { completion } = await import(opsURL);
+  const checklist = JSON.stringify([
+    { id: 'x', title: 'Milk', done: true },
+    { id: 'y', title: 'Eggs', done: false },
+  ]);
+  const state = {
+    tasks: {
+      t: {
+        id: 't',
+        kind: 'task',
+        list: '',
+        section: '',
+        epic: '',
+        title: 'Shop',
+        notes: '',
+        checklist,
+        date: '2026-03-10',
+        repeat: JSON.stringify({ freq: 'weekly', interval: 1 }),
+        trashed: false,
+        created: 1,
+        order: 0,
+      },
+    },
+  };
+  const [, [, next]] = completion(state, 't', true);
+  assert.deepEqual(
+    JSON.parse(next.checklist).map((i) => [i.title, i.done]),
+    [
+      ['Milk', false],
+      ['Eggs', false],
+    ],
+  );
 });

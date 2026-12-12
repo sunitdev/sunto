@@ -1,25 +1,37 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import * as store from '../storage/store';
 import { confirmAction } from '../feedback';
 import type { Task } from '../storage/model';
 import { maxLength } from '../storage/model';
+import { beforeOf, placeTarget, sectionType, startPlaceDrag } from '../drag';
 import { useDraft } from '../hooks/useDraft';
+import { usePhone } from '../hooks/usePhone';
 import { ContextMenu } from './ContextMenu';
 import { EmojiPicker } from './EmojiPicker';
-import { MoreIcon, Plus } from './icons';
+import { GripIcon, MoreIcon, Plus } from './icons';
 
 // A project section's icon, editable name and actions. On a board it also
-// shows the count of open to-dos and a button adding one at the top.
+// shows the count of open to-dos and a button adding one at the top. On
+// desktop it is dragged by its grip onto another of `siblings`, the
+// project's sections, to take that one's place; its menu also moves it a
+// place, which the phone does instead.
 export function SectionHeader({
   section,
+  siblings,
   count,
   addTask,
 }: {
   section: Task;
+  siblings: Task[];
   count?: number;
   addTask: (section: string) => void;
 }) {
   const { draft, change } = useDraft(section);
+  const phone = usePhone();
+  const header = useRef<HTMLDivElement>(null);
+  // A board's sections run across, a list's down.
+  const across = count !== undefined;
+  const at = siblings.findIndex((s) => s.id === section.id);
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [picker, setPicker] = useState<DOMRect | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -52,7 +64,31 @@ export function SectionHeader({
     });
   }
   return (
-    <div className="section-header">
+    <div
+      ref={header}
+      className="section-header"
+      {...placeTarget(sectionType, across, (id, after) => {
+        if (id !== section.id && siblings.some((s) => s.id === id))
+          void store.arrange(
+            siblings,
+            [id],
+            beforeOf(siblings, id, section.id, after),
+          );
+      })}
+    >
+      {!phone && siblings.length > 1 && (
+        <span
+          className="section-grip"
+          draggable
+          title="Drag to reorder"
+          aria-hidden="true"
+          onDragStart={(e) =>
+            startPlaceDrag(e, sectionType, section.id, header.current)
+          }
+        >
+          <GripIcon />
+        </span>
+      )}
       {section.icon && (
         <button
           className="section-icon"
@@ -117,6 +153,23 @@ export function SectionHeader({
               action: () => setPicker(menu),
             },
             'divider',
+            ...(at > 0
+              ? [
+                  {
+                    label: across ? 'Move Left' : 'Move Up',
+                    action: () => void store.nudge(siblings, section.id, -1),
+                  },
+                ]
+              : []),
+            ...(at >= 0 && at < siblings.length - 1
+              ? [
+                  {
+                    label: across ? 'Move Right' : 'Move Down',
+                    action: () => void store.nudge(siblings, section.id, 1),
+                  },
+                ]
+              : []),
+            ...(siblings.length > 1 ? ['divider' as const] : []),
             {
               label: 'Delete Section…',
               danger: true,

@@ -48,6 +48,7 @@ export function Board({
             {column.section ? (
               <SectionHeader
                 section={column.section}
+                siblings={item.library.sectionsOf(project)}
                 count={open}
                 addTask={addTask}
               />

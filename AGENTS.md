@@ -29,10 +29,10 @@ claude mcp add --scope user sunto -- node "$PWD/apps/mcp/dist/server.mjs"
 | ---------------------- | -------------------------------------------------------------------------------------------- |
 | `sunto_overview`       | Today's date, Inbox and Today counts, and every area and project with its sections and epics |
 | `sunto_list_todos`     | The to-dos of a view: `inbox`, `today`, `goal`, `logbook`, `trash`, or `list` with a list id |
-| `sunto_search`         | To-dos and lists whose title or notes contain some text                                      |
+| `sunto_search`         | To-dos and lists whose title, notes or checklist contain some text                           |
 | `sunto_get`            | One to-do, project, area, section or epic by id                                              |
 | `sunto_add_todos`      | Adds to-dos, to the Inbox unless a list is given                                             |
-| `sunto_update_todo`    | Changes a to-do's title, notes, list, section, epic, date, repeat or plan for Today's Goal   |
+| `sunto_update_todo`    | Changes a to-do's title, notes, checklist, list, section, epic, date, repeat or Today's Goal |
 | `sunto_complete_todos` | Completes to-dos, or opens them again                                                        |
 | `sunto_trash_todos`    | Moves to-dos to Trash, or puts them back                                                     |
 | `sunto_delete_todos`   | Permanently deletes to-dos that are already in Trash                                         |
@@ -44,6 +44,7 @@ claude mcp add --scope user sunto -- node "$PWD/apps/mcp/dist/server.mjs"
 
 - **Call `sunto_overview` first.** Other tools take ids, never names, and it lists every list's id along with the user's local date.
 - **Look up a to-do's id** with `sunto_search` or `sunto_list_todos` before changing it. Never guess one.
+- **Notes are Markdown.** A to-do's `checklist` is a list of `{ title, done }` steps; giving one replaces the whole checklist, and `[]` removes it.
 - **Dates are local days** as `YYYY-MM-DD`; `''` clears one. "Today" means the `today` the overview returns.
 - **A repeating to-do needs a date.** Completing it adds the next occurrence, as in the app.
 - **Batch.** `sunto_add_todos`, `sunto_complete_todos` and `sunto_trash_todos` take many items in one call.

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { formatChecklist, newItem, parseChecklist } from '../storage/checklist';
 import * as store from '../storage/store';
 import type { Fields, Task } from '../storage/model';
 import { maxLength } from '../storage/model';
@@ -19,12 +20,15 @@ import {
   type Token,
 } from '../storage/quickAdd';
 import type { Library } from '../storage/selectors';
-import { useDraft } from '../hooks/useDraft';
+import { useDraft, type Draft } from '../hooks/useDraft';
 import { dueLabel, untitled } from '../views';
 import { Check } from './Check';
+import { Checklist, type ItemFocus } from './Checklist';
+import { NotesField } from './NotesField';
 import { ListSuggestions, type Choice } from './ListSuggestions';
 import {
   CalendarIcon,
+  ChecklistIcon,
   EpicDot,
   ListIcon,
   RepeatIcon,
@@ -38,7 +42,8 @@ import {
 // A new to-do's title can also set its date, repeat, list and section as it
 // is typed; the buttons show the date and list, and closing the editor
 // applies them all. Typing "#" or "/" there suggests the lists or sections
-// it could name.
+// it could name, and until that has been used a hint says so. Notes are
+// Markdown, and a checklist sits below them.
 export function Editor({
   task,
   today,
@@ -82,11 +87,23 @@ export function Editor({
             t.kind === 'section' ||
             (task.date === opened.date && task.repeat === opened.repeat),
         );
-  function finish(text: string): Partial<Fields> | undefined {
+  // Unnamed checklist items go as the editor closes.
+  function finish(closing: Draft): Partial<Fields> {
+    const items = parseChecklist(closing.checklist);
+    const named = items.filter((i) => i.title.trim());
+    return {
+      ...finishTitle(closing.title),
+      ...(named.length < items.length && {
+        checklist: formatChecklist(named),
+      }),
+    };
+  }
+  function finishTitle(text: string): Partial<Fields> | undefined {
     const tokens = tokensOf(text);
     const title = stripTokens(text, tokens);
     // A title of only tokens stays as typed.
     if (!tokens.length || !title) return;
+    learnQuickAdd();
     const typed = typedIn(tokens);
     let patch: Partial<Fields> = { title };
     if (typed.list !== undefined && typed.list !== task.list)
@@ -99,7 +116,17 @@ export function Editor({
     return patch;
   }
   const { draft, latest, change, flush } = useDraft(task, finish);
-  const { title, notes } = draft;
+  const { title, notes, checklist } = draft;
+  // The checklist item to focus once it shows.
+  const itemFocus = useRef<ItemFocus>(null);
+  const hasChecklist = parseChecklist(checklist).length > 0;
+  function startChecklist() {
+    const item = newItem();
+    itemFocus.current = { id: item.id, at: 0 };
+    change('checklist', formatChecklist([item]));
+  }
+  // New to-dos explain what their title can say, until it has been used.
+  const [hint] = useState(() => !opened.title && !quickAddLearned());
   const tokens = tokensOf(title);
   const typed = typedIn(tokens);
   const list = typed.list === undefined ? current : library.lists[typed.list];
@@ -163,7 +190,18 @@ export function Editor({
     close();
   }
   return (
-    <div className="task-editor">
+    <div
+      className="task-editor"
+      // Escape on one of its buttons, such as a checklist box, closes it too.
+      onKeyDown={(e) => {
+        if (
+          e.key === 'Escape' &&
+          e.target instanceof Element &&
+          e.target.closest('button')
+        )
+          done();
+      }}
+    >
       <div className="task-row">
         <Check task={task} onToggle={onToggle} />
         {/* A textarea, so a long title wraps; Enter finishes instead of
@@ -238,17 +276,26 @@ export function Editor({
           )}
         </div>
       </div>
-      <textarea
+      {hint && !title.trim() && (
+        <p className="editor-hint">
+          Try “Call Sam Friday #Home”. Type a day like “tomorrow” or “every
+          Monday” to set the date, “#” for a list and “/” for a section.
+        </p>
+      )}
+      <NotesField
         className="editor-notes"
         maxLength={maxLength.notes}
-        aria-label="Notes"
-        placeholder="Notes"
+        label="Notes"
         rows={3}
         value={notes}
-        onChange={(e) => change('notes', e.target.value)}
-        onKeyDown={(e) => {
-          if (!e.nativeEvent.isComposing && e.key === 'Escape') done();
-        }}
+        change={(value) => change('notes', value)}
+        onEscape={done}
+      />
+      <Checklist
+        text={checklist}
+        change={(value) => change('checklist', value)}
+        focusRef={itemFocus}
+        onEscape={done}
       />
       {(onMove || onDate) && (
         <div className="editor-foot">
@@ -286,6 +333,16 @@ export function Editor({
               >
                 {epic ? <EpicDot color={epic.color} /> : <TagIcon />}
                 <span>{epic ? epic.title || 'New Epic' : 'Epic'}</span>
+              </button>
+            )}
+            {!hasChecklist && !task.trashed && (
+              <button
+                className="checklist-pill"
+                aria-label="Add a checklist"
+                onClick={startChecklist}
+              >
+                <ChecklistIcon />
+                <span>Checklist</span>
               </button>
             )}
             {onDate && (
@@ -336,4 +393,21 @@ function typedIn(tokens: Token[]) {
     repeat: repeat?.value,
     date: repeat?.day ?? of('date')?.value,
   };
+}
+// Whether the user has set a date or list by typing it in a title, after
+// which new to-dos stop explaining how.
+const learned = 'sunto.quickAddLearned';
+function quickAddLearned() {
+  try {
+    return localStorage.getItem(learned) === '1';
+  } catch {
+    return false;
+  }
+}
+function learnQuickAdd() {
+  try {
+    localStorage.setItem(learned, '1');
+  } catch {
+    // Only the hint depends on it.
+  }
 }

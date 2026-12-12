@@ -1,0 +1,480 @@
+/* Markdown notes, checklists, reordering, shortcuts and sync status. */
+
+/* How a new to-do's title can set its date and list. */
+.editor-hint {
+  margin: 2px 0 0 28px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+/* Notes shown formatted until clicked. */
+.notes-view {
+  height: auto;
+  min-height: 19px;
+  cursor: text;
+  overflow-wrap: anywhere;
+}
+.list-notes.notes-view {
+  min-height: 20px;
+}
+.notes-view:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.notes-view > * {
+  margin: 0;
+}
+.notes-view > * + * {
+  margin-top: 6px;
+}
+.notes-view .md-heading {
+  font-weight: 700;
+  line-height: 1.35;
+}
+.notes-view h3.md-heading {
+  font-size: 1.2em;
+}
+.notes-view h4.md-heading {
+  font-size: 1.08em;
+}
+.notes-view h5.md-heading {
+  font-size: 1em;
+}
+.notes-view a {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.notes-view code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--sel);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.9em;
+}
+.notes-view pre {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--sel);
+  overflow-x: auto;
+  white-space: pre;
+}
+.notes-view pre code {
+  padding: 0;
+  background: none;
+}
+.notes-view blockquote {
+  padding-left: 10px;
+  border-left: 3px solid var(--rule);
+  color: var(--muted);
+}
+.notes-view hr {
+  height: 1px;
+  border: 0;
+  background: var(--rule);
+}
+.md-list {
+  padding: 0;
+  list-style: none;
+}
+.md-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.md-marker {
+  flex: none;
+  min-width: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.md-item {
+  flex: 1;
+  min-width: 0;
+}
+.md-list li.is-done > .md-item {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* A round box that ticks, for task lists in notes and checklist items. */
+.md-check,
+.checklist-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2.5px;
+  border: 1.5px solid var(--box);
+  border-radius: 50%;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.md-check svg,
+.checklist-check svg {
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+.md-check[aria-checked='true'],
+.checklist-check[aria-checked='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.md-check[aria-checked='true'] svg,
+.checklist-check[aria-checked='true'] svg {
+  opacity: 1;
+}
+
+/* A to-do's checklist, below its notes. */
+.checklist {
+  margin: 8px 0 0 28px;
+  padding: 0;
+  list-style: none;
+}
+.checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  border-bottom: 1px solid var(--line);
+}
+.checklist-item .checklist-check {
+  margin-top: 0;
+}
+.checklist-title {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  line-height: 19px;
+  transition: color 0.15s;
+}
+.checklist-item.is-done .checklist-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.checklist-pill {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 10px 0 8px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.checklist-pill:hover {
+  background: var(--sel);
+}
+.checklist-pill + .date-pill {
+  margin-left: 0;
+}
+.checklist-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.board .checklist {
+  margin-left: 26px;
+}
+.board .checklist-pill {
+  height: 26px;
+  padding: 0 8px 0 6px;
+  font-size: 12px;
+}
+
+/* A to-do's checklist progress on its row. */
+.task-checklist {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0 4px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.task-checklist .checklist-icon {
+  width: 13px;
+  height: 13px;
+}
+.task-checklist.is-done {
+  color: var(--good);
+}
+.board .task-checklist {
+  padding: 0 0 4px 26px;
+  font-size: 11px;
+  line-height: 15px;
+}
+
+/* Reordering on the phone: each to-do's grip, and the one being dragged. */
+.row-grip {
+  flex: none;
+  display: none;
+  align-self: stretch;
+  width: 44px;
+  min-height: 28px;
+  margin: 0 -10px 0 4px;
+  align-items: center;
+  justify-content: center;
+  color: var(--icon);
+  touch-action: none;
+}
+.row-grip .grip-icon {
+  width: 20px;
+  height: 20px;
+}
+.is-arranging .row-grip {
+  display: flex;
+}
+.is-arranging .task-title {
+  pointer-events: none;
+}
+.task-item.is-lifted {
+  position: relative;
+  z-index: 5;
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  transition: box-shadow 0.15s;
+}
+
+/* Sections and epics take a dragged one before or after them. */
+.section-grip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 24px;
+  margin-left: -22px;
+  color: var(--icon);
+  opacity: 0;
+  cursor: grab;
+  transition: opacity 0.15s;
+}
+.section-grip .grip-icon {
+  width: 14px;
+  height: 14px;
+}
+.section-header:hover .section-grip {
+  opacity: 1;
+}
+.board .section-grip {
+  margin-left: -4px;
+}
+.section-header.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.section-header.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.board .section-header.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.board .section-header.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+.epic-chip.drop-before {
+  box-shadow: -3px 0 0 var(--accent);
+}
+.epic-chip.drop-after {
+  box-shadow: 3px 0 0 var(--accent);
+}
+
+/* Sidebar lists take a dragged project or area before or after them. */
+.sidebar-item.drop-before,
+.sidebar-area.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.sidebar-item.drop-after,
+.sidebar-area.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.sidebar-item.is-renaming {
+  background: var(--sel);
+}
+.sidebar-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+/* Settings marked while the sync folder can't be reached. */
+.settings-open.has-alert {
+  position: relative;
+}
+.settings-open.has-alert::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--side);
+}
+
+/* Settings' rows in a group are ruled apart. */
+.settings-row + .settings-row {
+  border-top: 0.5px solid var(--line);
+}
+.sync-badge svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sync-badge.is-failed svg {
+  stroke: var(--warn);
+}
+.settings-button:disabled {
+  opacity: 0.6;
+}
+
+/* An empty project or area. */
+.list-empty .view-icon,
+.list-empty .emoji-icon {
+  width: 40px;
+  height: 40px;
+  font-size: 34px;
+  line-height: 40px;
+  opacity: 0.55;
+}
+.list-empty {
+  gap: 6px;
+}
+.list-empty > span:first-of-type {
+  margin-top: 8px;
+  color: var(--fg);
+  font-weight: 600;
+}
+.empty-hint {
+  max-width: 320px;
+  text-align: center;
+  font-size: 13px;
+}
+
+/* Every keyboard shortcut. */
+.dialog.shortcuts {
+  width: 640px;
+  max-height: calc(100% - 64px);
+  padding: 18px 20px 20px;
+  gap: 12px;
+  outline: none;
+}
+.shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.shortcuts-close {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 7px;
+  background: var(--sel);
+  font-size: 13px;
+  font-weight: 600;
+}
+.shortcuts-groups {
+  overflow-y: auto;
+  columns: 2 260px;
+  column-gap: 28px;
+}
+.shortcuts-groups section {
+  break-inside: avoid;
+  margin-bottom: 14px;
+}
+.shortcuts-groups h3 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.shortcuts-groups dl {
+  margin: 0;
+}
+.shortcuts-groups dl > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.shortcuts-groups dt {
+  flex: 1;
+  min-width: 0;
+}
+.shortcuts-groups dd {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+.shortcuts-groups kbd {
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--sel);
+  border: 0.5px solid var(--line);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+@media (width < 700px) {
+  .editor-hint {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .checklist-item {
+    min-height: 40px;
+  }
+  .checklist-check,
+  .md-check {
+    width: 20px;
+    height: 20px;
+  }
+  .checklist-title {
+    font-size: 16px;
+  }
+  .task-checklist {
+    font-size: 13px;
+  }
+}

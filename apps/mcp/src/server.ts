@@ -50,7 +50,21 @@ const repeat = z
     'How the to-do repeats once completed; it needs a date. null stops repeating',
   );
 const todoFields = {
-  notes: z.string().optional(),
+  notes: z
+    .string()
+    .optional()
+    .describe('Notes, in Markdown; "- [ ] step" lines show as tick boxes'),
+  checklist: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        done: z.boolean().optional(),
+      }),
+    )
+    .optional()
+    .describe(
+      "The to-do's checklist of steps, in order, replacing any it has; [] removes it",
+    ),
   section: z
     .string()
     .optional()
@@ -154,7 +168,7 @@ server.registerTool(
   {
     title: 'Search to-dos',
     description:
-      'To-dos, projects and areas whose title or notes contain the text, ignoring case.',
+      'To-dos, projects and areas whose title, notes or checklist contain the text, ignoring case.',
     inputSchema: {
       query: z.string().min(1),
       includeDone: z

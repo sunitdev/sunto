@@ -7,6 +7,7 @@ import { untitled } from '../views';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { EmojiPicker } from './EmojiPicker';
 import { ListIcon, MoreIcon } from './icons';
+import { NotesField } from './NotesField';
 
 // A project or area's icon, name and notes, and a menu of actions: deleting
 // it and, for a project, showing it as a list or a board and adding a section.
@@ -97,14 +98,13 @@ export function ListHeader({
           <MoreIcon />
         </button>
       </header>
-      <textarea
+      <NotesField
         className="list-notes"
         maxLength={maxLength.notes}
-        aria-label="Description"
-        placeholder="Notes"
+        label="Description"
         rows={2}
         value={draft.notes}
-        onChange={(e) => change('notes', e.target.value)}
+        change={(value) => change('notes', value)}
       />
       {picker && (
         <EmojiPicker

@@ -9,6 +9,9 @@ Press **+** to add a to-do, double-click one to add notes and a date, and tick i
 - Inbox, Today, Today's Goal, Logbook and Trash
 - Projects, areas, sections, epics and a Kanban board
 - Due dates and repeating to-dos
+- Checklists, and notes in Markdown with tick boxes and links
+- Keyboard shortcuts for everything, listed with **?** or **Help → Keyboard Shortcuts**
+- Lists, sections and epics in your own order, by dragging or from their menus
 - Offline-first local SQLite storage
 - Light and dark mode
 
@@ -39,7 +42,7 @@ It builds whatever is checked out in this folder, using the Node and pnpm it was
 
 ## iPhone widget
 
-On iOS 17 or later, hold the Home Screen, tap **Edit → Add Widget**, find **Sunto**, and add the large **Today's Goal** widget. It lists the to-dos picked for today and ticks them off with a tap on the circle. Tapping anywhere else opens Today's Goal. Open the app once after installing so the widget has a goal to show. To-dos ticked in the widget are saved, and synced to other devices, the next time Sunto opens.
+On iOS 17 or later, hold the Home Screen, tap **Edit → Add Widget**, find **Sunto**, and add **Today's Goal** in any size. The medium and large ones list the to-dos picked for today, tick them off with a tap on the circle, and add a new to-do with **+**; the small one shows a ring of your progress and the next to-do. Tapping anywhere else opens Today's Goal. Today's Goal also fits the Lock Screen, and a **New To-Do** widget opens Sunto on a new to-do in the Inbox from the Home Screen or Lock Screen. Open the app once after installing so the widget has a goal to show. To-dos ticked in the widget are saved, and synced to other devices, the next time Sunto opens.
 
 ## Sync
 

@@ -6,11 +6,16 @@ import {
   addDays,
   dayKey,
   daysBetween,
+  following,
   formatRepeat,
+  isCustom,
+  isWorkdays,
   nextDate,
   parseDay,
   parseRepeat,
+  preset,
   type Freq,
+  type Preset,
   type Repeat,
 } from '../storage/dates';
 import { useDismiss } from '../hooks/useDismiss';
@@ -18,12 +23,10 @@ import { useSheet } from '../hooks/useSheet';
 import { place } from '../hooks/usePhone';
 import { RepeatIcon } from './icons';
 
-type Preset = Freq | 'weekdays';
 // The popover's pages, from the first.
 const pages = ['main', 'repeat', 'custom'] as const;
 type Page = (typeof pages)[number];
 type Mode = Preset | 'never' | 'custom';
-const workdays = [1, 2, 3, 4, 5];
 // Weekdays in display order, Monday first; 0 is Sunday.
 const week = [1, 2, 3, 4, 5, 6, 0];
 const dayNames = [
@@ -49,42 +52,6 @@ function ordinal(n: number) {
   const v = n % 100;
   if (v >= 11 && v <= 13) return `${n}th`;
   return n + (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
-}
-const isWorkdays = (r: Repeat) =>
-  r.freq === 'weekly' &&
-  r.interval === 1 &&
-  r.weekdays?.length === 5 &&
-  workdays.every((w) => r.weekdays!.includes(w));
-// The rule a preset makes for a to-do due on `day`.
-function preset(kind: Preset, day: string): Repeat {
-  const d = parseDay(day);
-  if (kind === 'weekdays')
-    return { freq: 'weekly', interval: 1, weekdays: workdays };
-  if (kind === 'weekly')
-    return { freq: 'weekly', interval: 1, weekdays: [d.getDay()] };
-  if (kind === 'monthly')
-    return { freq: 'monthly', interval: 1, monthDay: d.getDate() };
-  return { freq: kind, interval: 1 };
-}
-// The date and repeat that moving `task` to `day` gives it, where a preset
-// rule follows the date to its new day, as the popover does for one to-do.
-function following(task: Task, day: string): Partial<Fields> {
-  const rule = parseRepeat(task.repeat);
-  if (!rule || isCustom(rule, task.date || day)) return { date: day };
-  const kind: Preset = isWorkdays(rule) ? 'weekdays' : rule.freq;
-  return { date: day, repeat: formatRepeat(preset(kind, day)) };
-}
-// Whether no preset for `day` makes `rule`.
-function isCustom(rule: Repeat, day: string) {
-  const d = parseDay(day);
-  const days = rule.weekdays ?? [d.getDay()];
-  return (
-    rule.interval !== 1 ||
-    (rule.freq === 'weekly' &&
-      !isWorkdays(rule) &&
-      !(days.length === 1 && days[0] === d.getDay())) ||
-    (rule.freq === 'monthly' && (rule.monthDay ?? d.getDate()) !== d.getDate())
-  );
 }
 function describe(rule: Repeat, day: string, custom: boolean) {
   if (isWorkdays(rule) && !custom) return 'Every weekday';

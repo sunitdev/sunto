@@ -18,13 +18,22 @@ const read = (name) =>
     'utf8',
   );
 const datesURL = compile(read('dates'));
+const checklistURL = compile(read('checklist'));
+const withChecklist = (text) =>
+  text.replace(/(['"])\.\/checklist\1/, JSON.stringify(checklistURL));
 const opsURL = compile(
-  read('ops').replace(/(['"])\.\/dates\1/, JSON.stringify(datesURL)),
+  withChecklist(read('ops')).replace(
+    /(['"])\.\/dates\1/,
+    JSON.stringify(datesURL),
+  ),
 );
 const { organize, visibleTasks, groupTasks, groupByList, dayPlan } =
   await import(
     compile(
-      read('selectors').replace(/(['"])\.\/ops\1/, JSON.stringify(opsURL)),
+      withChecklist(read('selectors')).replace(
+        /(['"])\.\/ops\1/,
+        JSON.stringify(opsURL),
+      ),
     )
   );
 const DAY = 86400000;
@@ -334,4 +343,49 @@ test('progress and section and epic lookups use the to-dos of each list', () => 
   );
   assert.equal(lib.epicOf(lib.todos.find((t) => t.id === 'a')).id, 'e');
   assert.equal(lib.epicOf(lib.todos.find((t) => t.id === 'stray')), undefined);
+});
+test('projects sort newest first unless moved, and areas, sections and epics oldest first unless moved', () => {
+  const state = {
+    tasks: Object.fromEntries(
+      [
+        record('p1', { kind: 'project', created: 1000 }),
+        record('p2', { kind: 'project', created: 2000 }),
+        record('p3', { kind: 'project', created: 3000, order: 500 }),
+        record('a1', { kind: 'area', created: 1000 }),
+        record('a2', { kind: 'area', created: 2000, order: 500 }),
+        record('s1', { kind: 'section', list: 'p1', created: 1000 }),
+        record('s2', { kind: 'section', list: 'p1', created: 2000, order: 1 }),
+        record('t', {
+          title: 'Find me',
+          checklist: JSON.stringify([
+            { id: 'i', title: 'buried step', done: false },
+          ]),
+        }),
+      ].map((r) => [r.id, r]),
+    ),
+  };
+  const lib = organize(state);
+  assert.deepEqual(
+    lib.projects.map((p) => p.id),
+    ['p2', 'p1', 'p3'],
+  );
+  assert.deepEqual(
+    lib.areas.map((a) => a.id),
+    ['a2', 'a1'],
+  );
+  assert.deepEqual(
+    lib.sectionsOf('p1').map((s) => s.id),
+    ['s2', 's1'],
+  );
+  const found = visibleTasks(lib, 'search', {
+    list: '',
+    today: '2026-01-01',
+    query: 'buried',
+    editing: null,
+    lingering: {},
+  });
+  assert.deepEqual(
+    found.map((t) => t.id),
+    ['t'],
+  );
 });

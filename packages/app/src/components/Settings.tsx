@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import * as store from '../storage/store';
 import { native } from '../storage/driver';
 import { Stepper } from './Goal';
@@ -14,13 +15,82 @@ function FolderIcon() {
     </svg>
   );
 }
-// The sync folder, which the native apps require, and the daily target.
+// How long ago `time` was, in words, as of `now`.
+function ago(time: number, now: number) {
+  const minutes = Math.floor((now - time) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  return new Date(time).toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+// When the folder was last synced, kept current while Settings is open, and
+// a button that syncs now.
+function SyncStatus({
+  syncedAt,
+  failed,
+}: {
+  syncedAt: number;
+  failed: boolean;
+}) {
+  const [now, setNow] = useState(Date.now);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div className="settings-row">
+      <span
+        className={`settings-badge sync-badge${failed ? ' is-failed' : ''}`}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 11a7 7 0 0 1 12-4.9L18 8M20 13a7 7 0 0 1-12 4.9L6 16M18 4v4h-4M6 20v-4h4" />
+        </svg>
+      </span>
+      <div className="settings-label" aria-live="polite">
+        <strong>{failed ? 'Sync needs attention' : 'Last synced'}</strong>
+        <span>
+          {failed
+            ? `Sunto couldn’t read or write the sync folder${syncedAt ? `; it last synced ${ago(syncedAt, now)}` : ''}. Check that iCloud Drive is on and the folder still exists.`
+            : syncedAt
+              ? `${ago(syncedAt, now)[0].toUpperCase()}${ago(syncedAt, now).slice(1)}. Sunto checks the folder every ten seconds.`
+              : 'Not yet'}
+        </span>
+      </div>
+      <button
+        className="settings-button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void store
+            .sync()
+            .then(() => setNow(Date.now()))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? 'Syncing…' : 'Sync Now'}
+      </button>
+    </div>
+  );
+}
+// The sync folder, which the native apps require, when it last synced, and
+// the daily target.
 export function Settings({
   folder,
+  syncedAt,
+  syncFailed,
   target,
   setTarget,
 }: {
   folder: string;
+  syncedAt: number;
+  syncFailed: boolean;
   target: number;
   setTarget: (target: number) => void;
 }) {
@@ -51,6 +121,9 @@ export function Settings({
             </button>
           )}
         </div>
+        {native && folder && (
+          <SyncStatus syncedAt={syncedAt} failed={syncFailed} />
+        )}
       </div>
       <p className="settings-note">
         {native

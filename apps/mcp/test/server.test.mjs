@@ -152,6 +152,35 @@ test('edits made in the app win over older ones, and the server builds on them',
   assert.equal(seen.notes, 'Use rainwater');
 });
 
+test('a checklist is set whole, reaches the app, is searched, and [] removes it', async () => {
+  const [milk] = (await sunto.call('sunto_search', { query: 'milk' })).todos;
+  const { updated } = await sunto.call('sunto_update_todo', {
+    id: milk.id,
+    checklist: [{ title: 'Oat milk', done: true }, { title: 'Bread' }],
+  });
+  assert.deepEqual(updated.checklist, [
+    { title: 'Oat milk', done: true },
+    { title: 'Bread', done: false },
+  ]);
+  const steps = JSON.parse(appSync().tasks[milk.id].checklist);
+  assert.deepEqual(
+    steps.map((i) => i.title),
+    ['Oat milk', 'Bread'],
+  );
+  assert.deepEqual(
+    (await sunto.call('sunto_search', { query: 'bread' })).todos.map(
+      (t) => t.id,
+    ),
+    [milk.id],
+  );
+  await sunto.call('sunto_update_todo', { id: milk.id, checklist: [] });
+  assert.equal(appSync().tasks[milk.id].checklist, '');
+  assert.equal(
+    (await sunto.call('sunto_get', { id: milk.id })).checklist,
+    undefined,
+  );
+});
+
 test('moving a to-do past the day of its goal takes it out of the goal', async () => {
   const [milk] = (await sunto.call('sunto_search', { query: 'milk' })).todos;
   const goal = async () =>

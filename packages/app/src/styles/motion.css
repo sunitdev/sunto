@@ -483,7 +483,8 @@
     animation: nav-in-left 0.4s var(--ease-out) both;
   }
   .is-editing .inbox-footer,
-  .is-selecting .inbox-footer {
+  .is-selecting .inbox-footer,
+  .is-arranging .inbox-footer {
     animation: sheet-in 0.28s var(--ease-out);
   }
   .add-button {

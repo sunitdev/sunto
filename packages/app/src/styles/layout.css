@@ -360,7 +360,8 @@ h1 {
   /* While editing, the footer is a bar of labelled buttons, and while
      picking to-dos, of their count and actions. */
   .is-editing .inbox-footer,
-  .is-selecting .inbox-footer {
+  .is-selecting .inbox-footer,
+  .is-arranging .inbox-footer {
     position: absolute;
     inset: auto 0 0;
     z-index: 6;
