@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as store from '../storage/store';
 import type { Task } from '../storage/model';
 import type { Group } from '../storage/selectors';
@@ -22,6 +22,17 @@ export function Board({
   addSection: () => void;
 }) {
   const [over, setOver] = useState<string | null>(null);
+  // A to-do dropped onto another to take its place never reaches the column,
+  // nor leaves it, so any drop or drag ending clears the highlight.
+  useEffect(() => {
+    const clear = () => setOver(null);
+    document.addEventListener('drop', clear, true);
+    document.addEventListener('dragend', clear, true);
+    return () => {
+      document.removeEventListener('drop', clear, true);
+      document.removeEventListener('dragend', clear, true);
+    };
+  }, []);
   const columns = groups.length
     ? groups
     : [{ key: 'none', section: undefined, tasks: [] as Task[] }];
