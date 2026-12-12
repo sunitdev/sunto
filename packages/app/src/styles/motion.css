@@ -97,13 +97,12 @@
     transform: translateY(10px);
   }
 }
-/* The editor's card lifts out of the to-do's row, while the rows around it
-   glide aside (see useGlide). Only its opacity, scale and shadow change, so
-   nothing is laid out again as it opens. */
+/* The editor's card lifts out of the to-do's row, unfolding downwards as
+   the rows below glide aside (see useGlide), so nothing is laid out again
+   as it opens. */
 @keyframes editor-open {
   from {
-    opacity: 0.5;
-    transform: scale(0.985);
+    background-color: transparent;
     box-shadow: none;
   }
 }
@@ -273,8 +272,19 @@
 
 /* The editor grows out of its row, then its notes and pills fade in. */
 .task-editor {
-  transform-origin: 50% 0;
   animation: editor-open 0.24s var(--ease-out);
+}
+/* A closed editor's card, folding away behind its row. */
+.editor-fold {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.task-row.is-unfolding {
+  position: relative;
+  z-index: 1;
 }
 .board .task-editor {
   animation: pop-in 0.18s var(--ease-out);

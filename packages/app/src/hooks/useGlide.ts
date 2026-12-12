@@ -74,6 +74,69 @@ function fadeAway({ el, top, left, width, height }: Spot, root: HTMLElement) {
   fade.onfinish = fade.oncancel = () => ghost.remove();
 }
 
+// How far a card's clip reaches past its sides, so its shadow shows.
+const bleed = 40;
+// Reveals the edited to-do's card from its top down to `visible` px, which
+// grows to all of it over the glide, so its foot moves with the rows below
+// as they make room, never over them.
+function unfold(
+  card: HTMLElement,
+  visible: number,
+  timing: KeyframeAnimationOptions,
+) {
+  const hidden = card.offsetHeight - Math.max(0, visible);
+  if (hidden <= 1) return;
+  card.animate(
+    [
+      { clipPath: `inset(-${bleed}px -${bleed}px ${hidden}px round 12px)` },
+      { clipPath: `inset(-${bleed}px -${bleed}px -${bleed}px round 12px)` },
+    ],
+    { ...timing, fill: 'backwards' },
+  );
+}
+// Leaves the closed editor's card behind the to-do's `item`, its foot
+// rising with the rows below as they glide up, and fading.
+function fold(
+  card: Box,
+  item: HTMLElement,
+  root: HTMLElement,
+  timing: KeyframeAnimationOptions,
+) {
+  const row = item.querySelector<HTMLElement>(':scope > .task-row');
+  const visible = offsetIn(item, root).top + item.offsetHeight - card.top;
+  const shape = document.createElement('div');
+  shape.className = 'editor-fold';
+  shape.setAttribute('aria-hidden', 'true');
+  Object.assign(shape.style, {
+    top: `${card.top}px`,
+    left: `${card.left}px`,
+    width: `${card.width}px`,
+    height: `${card.height}px`,
+  });
+  root.append(shape);
+  const hidden = Math.max(0, card.height - visible);
+  // The row stays over the card while it folds.
+  row?.classList.add('is-unfolding');
+  const fold = shape.animate(
+    [
+      {
+        clipPath: `inset(-${bleed}px -${bleed}px -${bleed}px round 12px)`,
+        opacity: 1,
+      },
+      {
+        clipPath: `inset(-${bleed}px -${bleed}px ${hidden}px round 12px)`,
+        opacity: 0,
+      },
+    ],
+    { ...timing, fill: 'forwards' },
+  );
+  fold.onfinish = fold.oncancel = () => {
+    shape.remove();
+    row?.classList.remove('is-unfolding');
+  };
+}
+type Box = { top: number; left: number; width: number; height: number };
+
 // While `on`, glides the to-dos and group headings in `root` from where they
 // were to where they are whenever rows come, go or change order, or the
 // to-do being edited (`editing`) changes, and fades rows in and out. `slow`
@@ -95,13 +158,22 @@ export function useGlide(
     box: null as HTMLElement | null,
     spots: new Map<string, Spot>(),
     key: '',
+    editing: null as string | null,
+    // Where the editor's card was.
+    card: null as Box | null,
   });
   const glides = useRef(new WeakMap<HTMLElement, Animation>());
   useLayoutEffect(() => {
     const box = root.current;
     const before = last.current;
     if (!on || !box) {
-      last.current = { box: null, spots: new Map(), key: '' };
+      last.current = {
+        box: null,
+        spots: new Map(),
+        key: '',
+        editing: null,
+        card: null,
+      };
       return;
     }
     const els = [...box.querySelectorAll<HTMLElement>(movers)];
@@ -111,7 +183,22 @@ export function useGlide(
           el.closest<HTMLElement>('[data-group]')?.dataset.group;
     const spots = new Map(els.map((el) => [nameOf(el), spotOf(el, box)]));
     const key = `${[...spots.keys()].join()}|${editing ?? ''}`;
-    last.current = { box, spots, key };
+    const card = editing
+      ? box.querySelector<HTMLElement>(
+          `[data-task="${CSS.escape(editing)}"] > .task-editor`,
+        )
+      : null;
+    last.current = {
+      box,
+      spots,
+      key,
+      editing,
+      card: card && {
+        ...offsetIn(card, box),
+        width: card.offsetWidth,
+        height: card.offsetHeight,
+      },
+    };
     if (
       before.box !== box ||
       !before.spots.size ||
@@ -124,6 +211,23 @@ export function useGlide(
     if (gone.length + added.length > most) return;
     for (const [, spot] of gone) if (!spot.el.isConnected) fadeAway(spot, box);
     const easing = getComputedStyle(box).getPropertyValue('--ease-out');
+    // Opening or closing the editor moves rows at the quick pace, even in
+    // the goal.
+    const calm = slow && before.editing === editing;
+    const timing = { duration: calm ? 700 : 340, easing };
+    if (card && editing !== before.editing) {
+      // The card shows as far as the rows below started from.
+      const was = before.spots.get(editing!);
+      unfold(
+        card,
+        was ? was.top + was.height - offsetIn(card, box).top : 0,
+        timing,
+      );
+    }
+    if (before.card && before.editing && before.editing !== editing) {
+      const item = spots.get(before.editing)?.el;
+      if (item) fold(before.card, item, box, timing);
+    }
     for (const el of els) {
       const name = nameOf(el);
       const was = before.spots.get(name);
@@ -148,8 +252,8 @@ export function useGlide(
       const glide = el.animate(
         [{ transform: `translateY(${shift}px)` }, { transform: 'none' }],
         {
-          duration: slow ? 700 : 340,
-          delay: slow && !running ? 220 : 0,
+          duration: timing.duration,
+          delay: calm && !running ? 220 : 0,
           easing,
           fill: 'backwards',
         },
