@@ -42,8 +42,7 @@ import {
 // A new to-do's title can also set its date, repeat, list and section as it
 // is typed; the buttons show the date and list, and closing the editor
 // applies them all. Typing "#" or "/" there suggests the lists or sections
-// it could name, and until that has been used a hint says so. Notes are
-// Markdown, and a checklist sits below them.
+// it could name. Notes are Markdown, and a checklist sits below them.
 export function Editor({
   task,
   today,
@@ -103,7 +102,6 @@ export function Editor({
     const title = stripTokens(text, tokens);
     // A title of only tokens stays as typed.
     if (!tokens.length || !title) return;
-    learnQuickAdd();
     const typed = typedIn(tokens);
     let patch: Partial<Fields> = { title };
     if (typed.list !== undefined && typed.list !== task.list)
@@ -125,8 +123,6 @@ export function Editor({
     itemFocus.current = { id: item.id, at: 0 };
     change('checklist', formatChecklist([item]));
   }
-  // New to-dos explain what their title can say, until it has been used.
-  const [hint] = useState(() => !opened.title && !quickAddLearned());
   const tokens = tokensOf(title);
   const typed = typedIn(tokens);
   const list = typed.list === undefined ? current : library.lists[typed.list];
@@ -276,12 +272,6 @@ export function Editor({
           )}
         </div>
       </div>
-      {hint && !title.trim() && (
-        <p className="editor-hint">
-          Try “Call Sam Friday #Home”. Type a day like “tomorrow” or “every
-          Monday” to set the date, “#” for a list and “/” for a section.
-        </p>
-      )}
       <NotesField
         className="editor-notes"
         maxLength={maxLength.notes}
@@ -393,21 +383,4 @@ function typedIn(tokens: Token[]) {
     repeat: repeat?.value,
     date: repeat?.day ?? of('date')?.value,
   };
-}
-// Whether the user has set a date or list by typing it in a title, after
-// which new to-dos stop explaining how.
-const learned = 'sunto.quickAddLearned';
-function quickAddLearned() {
-  try {
-    return localStorage.getItem(learned) === '1';
-  } catch {
-    return false;
-  }
-}
-function learnQuickAdd() {
-  try {
-    localStorage.setItem(learned, '1');
-  } catch {
-    // Only the hint depends on it.
-  }
 }

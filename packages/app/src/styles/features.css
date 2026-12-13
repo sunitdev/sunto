@@ -1,13 +1,5 @@
 /* Markdown notes, checklists, reordering, shortcuts and sync status. */
 
-/* How a new to-do's title can set its date and list. */
-.editor-hint {
-  margin: 2px 0 0 28px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 17px;
-}
-
 /* Notes shown formatted until clicked. */
 .notes-view {
   height: auto;
@@ -459,10 +451,6 @@
 }
 
 @media (width < 700px) {
-  .editor-hint {
-    font-size: 13px;
-    line-height: 18px;
-  }
   .checklist-item {
     min-height: 40px;
   }
